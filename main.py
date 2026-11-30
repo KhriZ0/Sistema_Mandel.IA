@@ -1,6 +1,13 @@
 from pathlib import Path
 import eel
-from database import validar_credenciales, obtener_usuario_sesion
+from database import (
+    validar_credenciales,
+    obtener_usuario_sesion,
+    listar_estudiantes_bd,
+    guardar_estudiante_bd,
+    actualizar_estado_estudiante_bd,
+    actualizar_estudiante_bd,
+)
 
 ROOT_DIR = Path(__file__).parent
 PERFIL_APP = ROOT_DIR / ".chrome_profile"
@@ -15,6 +22,26 @@ def autenticar_usuario(usuario: str, password: str, rol: str) -> dict:
 @eel.expose
 def obtener_datos_sesion(usuario: str, rol: str = "") -> dict:
     return obtener_usuario_sesion(usuario, rol)
+
+
+@eel.expose
+def listar_estudiantes() -> dict:
+    return listar_estudiantes_bd()
+
+
+@eel.expose
+def guardar_estudiante(datos: dict) -> dict:
+    return guardar_estudiante_bd(datos)
+
+
+@eel.expose
+def actualizar_estado_estudiante(cedula: str, activo: bool) -> dict:
+    return actualizar_estado_estudiante_bd(cedula, activo)
+
+
+@eel.expose
+def actualizar_estudiante(cedula_original: str, datos: dict) -> dict:
+    return actualizar_estudiante_bd(cedula_original, datos)
 
 
 if __name__ == "__main__":
