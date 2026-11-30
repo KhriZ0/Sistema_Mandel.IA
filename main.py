@@ -1,8 +1,6 @@
-import eel
 from pathlib import Path
-from database import inicializar_db, validar_credenciales, guardar_boletin_descriptivo
-
-inicializar_db()
+import eel
+from database import validar_credenciales, obtener_usuario_sesion
 
 ROOT_DIR = Path(__file__).parent
 PERFIL_APP = ROOT_DIR / ".chrome_profile"
@@ -15,8 +13,8 @@ def autenticar_usuario(usuario: str, password: str, rol: str) -> dict:
 
 
 @eel.expose
-def guardar_registro_descriptivo(registros: list) -> dict:
-    return guardar_boletin_descriptivo(registros)
+def obtener_datos_sesion(usuario: str, rol: str = "") -> dict:
+    return obtener_usuario_sesion(usuario, rol)
 
 
 if __name__ == "__main__":

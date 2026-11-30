@@ -1,14 +1,62 @@
 // ================= ESTADO GLOBAL Y VARIABLES DE CONTROL =================
 const parametrosAcceso = new URLSearchParams(window.location.search);
-const usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || 'Administrador (Dev)';
-const cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAcceso.get('cargo') || 'Sv. Comunitario';
+let usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
+let cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAcceso.get('cargo') || '';
 
-document.querySelectorAll('[data-session-user]').forEach(elemento => {
-    elemento.textContent = usuarioSesion;
-});
-document.querySelectorAll('[data-session-role]').forEach(elemento => {
-    elemento.textContent = cargoSesion;
-});
+function aplicarDatosEncabezadoAdmin(nombreUsuario, cargoUsuario) {
+    if (nombreUsuario) {
+        usuarioSesion = nombreUsuario;
+        document.querySelectorAll('[data-session-user]').forEach(elemento => {
+            elemento.textContent = nombreUsuario;
+        });
+    }
+    if (cargoUsuario) {
+        cargoSesion = cargoUsuario;
+        document.querySelectorAll('[data-session-role]').forEach(elemento => {
+            elemento.textContent = cargoUsuario;
+        });
+    }
+}
+
+async function sincronizarSesionAdminDesdeBD() {
+    const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
+    const rolInicial = sessionStorage.getItem('mandel.rol') || '';
+
+    if (!usuarioInicial) {
+        window.location.replace('/login/login.html');
+        return;
+    }
+
+    if (window.eel && typeof window.eel.obtener_datos_sesion === 'function') {
+        try {
+            const respuesta = await window.eel.obtener_datos_sesion(usuarioInicial, rolInicial)();
+            if (respuesta && respuesta.ok) {
+                sessionStorage.setItem('mandel.usuario', respuesta.usuario);
+                sessionStorage.setItem('mandel.rol', respuesta.rol);
+                sessionStorage.setItem('mandel.cargo', respuesta.cargo);
+                aplicarDatosEncabezadoAdmin(respuesta.usuario, respuesta.cargo);
+                return;
+            }
+            window.location.replace('/login/login.html');
+            return;
+        } catch (_error) {
+            // Si aún se está conectando Eel, aplica lo guardado en sesión si existe
+        }
+    }
+
+    const cargoGuardado = sessionStorage.getItem('mandel.cargo') || parametrosAcceso.get('cargo') || '';
+    if (usuarioInicial && cargoGuardado) {
+        aplicarDatosEncabezadoAdmin(usuarioInicial, cargoGuardado);
+    }
+}
+
+if (usuarioInicialOrStored()) {
+    aplicarDatosEncabezadoAdmin(usuarioSesion, cargoSesion);
+}
+
+function usuarioInicialOrStored() {
+    return Boolean(sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario'));
+}
 
 let temporizadorCargaModulo = null;
 let observadorTablaCalificaciones = null;
@@ -135,7 +183,6 @@ const seccionesAdminDemo = [
     { id: 'LIC-5A', nivel: 'Liceo', etapa: '5to Año', letra: 'A', nombre: '5to Año A', cupo: 35, habilitada: true }
 ];
 
-// Materias fijas del plantel (lo que varía es el docente asignado y su horario/bloque por curso)
 const materiasFijasLiceo = [
     'Lengua y Literatura',
     'Idiomas',
@@ -179,9 +226,9 @@ function mostrarCargaModulo(contenedor, renderizar) {
         observadorTablaCalificaciones.disconnect();
         observadorTablaCalificaciones = null;
     }
-    
+
     contenedor.style.opacity = '0.5';
-    
+
     temporizadorCargaModulo = window.setTimeout(() => {
         renderizar();
         contenedor.style.opacity = '1';
@@ -194,7 +241,7 @@ function mostrarCargaModulo(contenedor, renderizar) {
 function mostrarInicio(boton) {
     activarBoton(boton);
     const contenedor = document.getElementById('main-content');
-    
+
     mostrarCargaModulo(contenedor, () => {
         contenedor.innerHTML = `
             <div class="welcome-banner course-module-banner home-module-banner">
@@ -275,6 +322,7 @@ function mostrarInicio(boton) {
                 <div class="chart-box">Distribución por grado (Gráfico)</div>
             </div>
         `;
+        aplicarDatosEncabezadoAdmin(usuarioSesion, cargoSesion);
     });
 }
 
@@ -288,7 +336,7 @@ function renderizarOpcionesSeccion() {
     const secciones = [...new Set(seccionesInstitucion.map(s => String(s).trim()).filter(Boolean))];
     const mensajeVacio = document.getElementById('grade-section-empty');
     const etiquetaSeleccion = document.getElementById('grade-section-selected-label');
-    
+
     listaOpciones.replaceChildren();
     mensajeVacio.hidden = secciones.length > 0;
 
@@ -1809,4 +1857,8 @@ document.addEventListener('keydown', (event) => {
             btnCed.setAttribute('aria-expanded', 'false');
         }
     }
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+    sincronizarSesionAdminDesdeBD();
 });
