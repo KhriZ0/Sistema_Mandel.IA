@@ -49,6 +49,13 @@ def _hash_password(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
+def _resolver_nombre_visible(fila: dict) -> str:
+    completo = str(fila.get("nombre_completo") or "").strip()
+    if completo:
+        return completo
+    return str(fila.get("nombre_usuario") or "").strip()
+
+
 def get_connection():
     return psycopg2.connect(DATABASE_URL)
 
@@ -70,7 +77,7 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
     try:
         cursor.execute(
             """
-            SELECT id_usuario, nombre_usuario, contrasena, nivel, estado
+            SELECT id_usuario, nombre_usuario, nombre_completo, contrasena, nivel, estado
             FROM public.usuarios
             WHERE LOWER(nombre_usuario) = LOWER(%s)
             LIMIT 1;
@@ -101,9 +108,13 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
             "mensaje": "El perfil seleccionado no corresponde al nivel de este usuario.",
         }
 
+    nombre_visible = _resolver_nombre_visible(fila)
+
     return {
         "ok": True,
-        "usuario": fila["nombre_usuario"],
+        "usuario": nombre_visible,
+        "nombre_usuario": fila["nombre_usuario"],
+        "nombre_completo": nombre_visible,
         "rol": rol_solicitado,
         "cargo": ETIQUETAS_POR_PERFIL[rol_solicitado],
         "destino": destino,
@@ -123,12 +134,13 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
     try:
         cursor.execute(
             """
-            SELECT id_usuario, nombre_usuario, nivel, estado
+            SELECT id_usuario, nombre_usuario, nombre_completo, nivel, estado
             FROM public.usuarios
             WHERE LOWER(nombre_usuario) = LOWER(%s)
+               OR LOWER(nombre_completo) = LOWER(%s)
             LIMIT 1;
             """,
-            (usuario_limpio,),
+            (usuario_limpio, usuario_limpio),
         )
         fila = cursor.fetchone()
     finally:
@@ -147,10 +159,13 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
         return {"ok": False, "mensaje": "Nivel de usuario no válido."}
 
     rol_efectivo = rol_limpio if rol_limpio in ETIQUETAS_POR_PERFIL else rol_esperado
+    nombre_visible = _resolver_nombre_visible(fila)
 
     return {
         "ok": True,
-        "usuario": fila["nombre_usuario"],
+        "usuario": nombre_visible,
+        "nombre_usuario": fila["nombre_usuario"],
+        "nombre_completo": nombre_visible,
         "rol": rol_efectivo,
         "cargo": ETIQUETAS_POR_PERFIL[rol_efectivo],
     }

@@ -50,12 +50,8 @@ async function sincronizarSesionAdminDesdeBD() {
     }
 }
 
-if (usuarioInicialOrStored()) {
+if (usuarioSesion || cargoSesion) {
     aplicarDatosEncabezadoAdmin(usuarioSesion, cargoSesion);
-}
-
-function usuarioInicialOrStored() {
-    return Boolean(sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario'));
 }
 
 let temporizadorCargaModulo = null;
