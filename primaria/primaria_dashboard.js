@@ -1,14 +1,106 @@
 // ================= ESTADO GLOBAL Y VARIABLES DE CONTROL =================
 const parametrosAccesoPrimaria = new URLSearchParams(window.location.search);
-const usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAccesoPrimaria.get('usuario') || 'Docente';
-const cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAccesoPrimaria.get('cargo') || 'Docente • Primaria';
+let usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAccesoPrimaria.get('usuario') || 'Docente';
+let cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAccesoPrimaria.get('cargo') || 'Docente • Primaria';
+let rolSesion = sessionStorage.getItem('mandel.rol') || parametrosAccesoPrimaria.get('rol') || 'docente_primaria';
+let esDocenteIntegral = sessionStorage.getItem('mandel.integral') === '1';
 
-document.querySelectorAll('[data-session-user]').forEach(elemento => {
-    elemento.textContent = usuarioSesion;
-});
-document.querySelectorAll('[data-session-role]').forEach(elemento => {
-    elemento.textContent = cargoSesion;
-});
+function aplicarEncabezadoPrimaria() {
+    document.querySelectorAll('[data-session-user]').forEach(elemento => {
+        elemento.textContent = usuarioSesion;
+    });
+    document.querySelectorAll('[data-session-role]').forEach(elemento => {
+        elemento.textContent = cargoSesion;
+    });
+}
+
+function renderizarBotonCambioPanelPrimaria() {
+    const navLateral = document.getElementById('actions-nav');
+    if (!navLateral) return;
+    const existente = document.getElementById('btn-nav-switch-panel');
+
+    if (!esDocenteIntegral) {
+        if (existente) existente.remove();
+        return;
+    }
+
+    let btn = existente;
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-nav-switch-panel';
+        btn.className = 'nav-btn';
+        btn.style.marginTop = '10px';
+        btn.style.borderTop = '1px solid #edf0ee';
+        btn.style.paddingTop = '12px';
+        navLateral.appendChild(btn);
+    }
+
+    btn.innerHTML = `
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 16V4m0 0L3 8m4-4 4 4"/>
+            <path d="M17 8v12m0 0 4-4m-4 4-4-4"/>
+        </svg>
+        <span>Ir a liceo</span>
+    `;
+
+    btn.onclick = () => {
+        sessionStorage.setItem('mandel.rol', 'docente');
+        const params = new URLSearchParams({ usuario: usuarioSesion, rol: 'docente' });
+        window.location.href = `/liceo/liceo_dashboard.html?${params.toString()}`;
+    };
+}
+
+async function sincronizarSesionPrimariaDesdeBD() {
+    const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAccesoPrimaria.get('usuario') || '';
+    const rolInicial = sessionStorage.getItem('mandel.rol') || parametrosAccesoPrimaria.get('rol') || 'docente_primaria';
+
+    if (window.eel && typeof window.eel.obtener_datos_sesion === 'function' && usuarioInicial) {
+        try {
+            const respuesta = await window.eel.obtener_datos_sesion(usuarioInicial, rolInicial)();
+            if (respuesta && respuesta.ok) {
+                usuarioSesion = respuesta.usuario || usuarioSesion;
+                cargoSesion = respuesta.cargo || cargoSesion;
+                rolSesion = respuesta.rol || rolInicial;
+                esDocenteIntegral = Boolean(respuesta.es_integral);
+
+                sessionStorage.setItem('mandel.usuario', usuarioSesion);
+                sessionStorage.setItem('mandel.rol', rolSesion);
+                sessionStorage.setItem('mandel.cargo', cargoSesion);
+                sessionStorage.setItem('mandel.integral', esDocenteIntegral ? '1' : '0');
+                aplicarEncabezadoPrimaria();
+                renderizarBotonCambioPanelPrimaria();
+                return;
+            }
+        } catch (_error) {
+            // Si aún se está conectando Eel, mantiene los valores actuales
+        }
+    }
+
+    aplicarEncabezadoPrimaria();
+    renderizarBotonCambioPanelPrimaria();
+}
+
+function aplicarAtributosInputsPrimaria(contenedor) {
+    if (!contenedor) return;
+    contenedor.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
+    contenedor.querySelectorAll('input').forEach(inp => {
+        const esCampoNombre = inp.id === 'grade-table-student-search'
+            || inp.id === 'section-teacher-search'
+            || inp.name === 'nombre_alumno'
+            || inp.name === 'maestro_guia';
+
+        if (esCampoNombre) {
+            inp.removeAttribute('data-lpignore');
+            inp.setAttribute('autocomplete', 'name');
+        } else {
+            inp.setAttribute('autocomplete', 'off');
+            inp.setAttribute('data-lpignore', 'true');
+        }
+    });
+}
+
+aplicarEncabezadoPrimaria();
 
 let temporizadorCargaModulo = null;
 let seccionesAsignadasDocente = [];
@@ -171,7 +263,6 @@ function sincronizarSeccionesConCursos() {
     ))];
 }
 
-// Funciones expuestas/listas para poblar desde Python (PostgreSQL vía Eel)
 function actualizarSeccionesPrimaria(secciones) {
     if (!Array.isArray(secciones)) {
         throw new TypeError('Las secciones de primaria deben proporcionarse como una lista.');
@@ -468,7 +559,7 @@ function seleccionarAccion(modulo, boton) {
                         <div class="course-filter-field">
                             <label for="grade-table-student-search">Buscar alumno</label>
                             <div class="grade-search-actions">
-                                <input id="grade-table-student-search" class="admin-input grade-record-search" type="search" placeholder="Nombre o cédula escolar" autocomplete="off">
+                                <input id="grade-table-student-search" class="admin-input grade-record-search" type="search" name="nombre_alumno" autocomplete="name" placeholder="Nombre o cédula escolar">
                                 <button type="button" class="course-clear-button" id="grade-clear-assignment-filters">Limpiar filtros</button>
                             </div>
                         </div>
@@ -624,7 +715,7 @@ function seleccionarAccion(modulo, boton) {
                         </div>
                         <div class="course-filter-field">
                             <label for="section-teacher-search">Maestro Guía</label>
-                            <input id="section-teacher-search" type="search" placeholder="Buscar docente de aula" autocomplete="off">
+                            <input id="section-teacher-search" type="search" name="maestro_guia" autocomplete="name" placeholder="Buscar docente de aula">
                         </div>
                         <button type="button" class="course-clear-button" id="section-clear-filters">Limpiar filtros</button>
                     </div>
@@ -696,6 +787,7 @@ function seleccionarAccion(modulo, boton) {
             </div>
             ${contenidoModulo}
         `;
+        aplicarAtributosInputsPrimaria(contenedor);
 
         if (modulo === 'Ver Horarios') {
             renderizarHorarioPrimaria();
@@ -1050,7 +1142,7 @@ function enviarMensaje(event) {
 // ================= 5. EVENTOS GLOBALES =================
 document.getElementById('actions-nav').addEventListener('click', (event) => {
     const boton = event.target.closest('.nav-btn');
-    if (!boton) return;
+    if (!boton || boton.id === 'btn-nav-switch-panel') return;
 
     if (boton.dataset.action === 'home') {
         mostrarInicio(boton);
@@ -1094,3 +1186,7 @@ document.addEventListener('keydown', (event) => {
 sincronizarSeccionesConCursos();
 renderizarResumenSecciones();
 renderizarHorarioPrimaria();
+window.addEventListener('DOMContentLoaded', () => {
+    aplicarAtributosInputsPrimaria(document.body);
+    sincronizarSesionPrimariaDesdeBD();
+});

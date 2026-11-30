@@ -52,6 +52,10 @@ async function iniciarSesion(event) {
     sessionStorage.setItem('mandel.usuario', resultado.usuario);
     sessionStorage.setItem('mandel.rol', resultado.rol);
     sessionStorage.setItem('mandel.cargo', resultado.cargo || 'Administración');
+    sessionStorage.setItem('mandel.integral', resultado.es_integral ? '1' : '0');
+
+    formulario.elements.usuario.value = '';
+    formulario.elements.password.value = '';
 
     window.setTimeout(() => {
       contenedor.classList.add('login-transition-out');
@@ -81,6 +85,21 @@ function togglePasswordVisibility() {
   boton.setAttribute('aria-pressed', String(mostrar));
   boton.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+  const formulario = document.getElementById('login-form');
+  if (formulario) {
+    formulario.setAttribute('autocomplete', 'off');
+    if (formulario.elements.usuario) {
+      formulario.elements.usuario.setAttribute('autocomplete', 'off');
+      formulario.elements.usuario.setAttribute('data-lpignore', 'true');
+    }
+    if (formulario.elements.password) {
+      formulario.elements.password.setAttribute('autocomplete', 'new-password');
+      formulario.elements.password.setAttribute('data-lpignore', 'true');
+    }
+  }
+});
 
 document.getElementById('login-form').addEventListener('submit', iniciarSesion);
 document.querySelector('.toggle-password').addEventListener('click', togglePasswordVisibility);

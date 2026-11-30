@@ -18,6 +18,38 @@ function aplicarDatosEncabezadoAdmin(nombreUsuario, cargoUsuario) {
     }
 }
 
+function renderizarBotonPanelLateralIntegral(esIntegral, rolActual) {
+    const navLateral = document.getElementById('actions-nav');
+    if (!navLateral) return;
+    const existente = document.getElementById('btn-nav-switch-panel');
+
+    if (!esIntegral) {
+        if (existente) existente.remove();
+        return;
+    }
+
+    const enPrimaria = window.location.pathname.includes('/primaria/') || rolActual === 'docente_primaria';
+    const destino = enPrimaria ? '/liceo/liceo_dashboard.html' : '/primaria/primaria_dashboard.html';
+    const nuevoRol = enPrimaria ? 'docente' : 'docente_primaria';
+    const textoBoton = enPrimaria ? 'Ir a liceo' : 'Ir a primaria';
+
+    let btn = existente;
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-nav-switch-panel';
+        btn.className = 'nav-btn';
+        navLateral.appendChild(btn);
+    }
+
+    btn.textContent = textoBoton;
+    btn.onclick = () => {
+        sessionStorage.setItem('mandel.rol', nuevoRol);
+        const params = new URLSearchParams({ usuario: usuarioSesion, rol: nuevoRol });
+        window.location.href = `${destino}?${params.toString()}`;
+    };
+}
+
 async function sincronizarSesionAdminDesdeBD() {
     const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
     const rolInicial = sessionStorage.getItem('mandel.rol') || '';
@@ -34,7 +66,9 @@ async function sincronizarSesionAdminDesdeBD() {
                 sessionStorage.setItem('mandel.usuario', respuesta.usuario);
                 sessionStorage.setItem('mandel.rol', respuesta.rol);
                 sessionStorage.setItem('mandel.cargo', respuesta.cargo);
+                sessionStorage.setItem('mandel.integral', respuesta.es_integral ? '1' : '0');
                 aplicarDatosEncabezadoAdmin(respuesta.usuario, respuesta.cargo);
+                renderizarBotonPanelLateralIntegral(Boolean(respuesta.es_integral), respuesta.rol);
                 return;
             }
             window.location.replace('/login/login.html');
@@ -48,6 +82,8 @@ async function sincronizarSesionAdminDesdeBD() {
     if (usuarioInicial && cargoGuardado) {
         aplicarDatosEncabezadoAdmin(usuarioInicial, cargoGuardado);
     }
+    const integralGuardado = sessionStorage.getItem('mandel.integral') === '1';
+    renderizarBotonPanelLateralIntegral(integralGuardado, rolInicial);
 }
 
 if (usuarioSesion || cargoSesion) {
@@ -59,51 +95,9 @@ let observadorTablaCalificaciones = null;
 let seccionesInstitucion = ['1er Año A', '1er Año B', '2do Año A', '3er Año A', '4to Año A', '5to Año A'];
 let aplicarFiltroTablaCalificaciones = null;
 
-// Se alimenta exclusivamente desde public.estudiantes en PostgreSQL
+// Se alimentan exclusivamente desde PostgreSQL vía Eel
 let estudiantesBD = [];
-
-const docentesAdminDemo = [
-    {
-        cedula: 'V-14.852.369',
-        nombre: 'Rojas, María Alejandra',
-        nivel: 'Liceo',
-        cargo: 'Docente • Media General',
-        telefono: '+58 412-1234567',
-        estado: true
-    },
-    {
-        cedula: 'V-16.402.881',
-        nombre: 'Ruiz, Carlos Alberto',
-        nivel: 'Liceo',
-        cargo: 'Docente • Media General',
-        telefono: '+58 414-2981120',
-        estado: true
-    },
-    {
-        cedula: 'V-17.910.204',
-        nombre: 'García, Ana Teresa',
-        nivel: 'Primaria',
-        cargo: 'Maestro(a) de Aula',
-        telefono: '+58 424-6703319',
-        estado: true
-    },
-    {
-        cedula: 'V-18.334.719',
-        nombre: 'Martínez, Luis Eduardo',
-        nivel: 'Primaria',
-        cargo: 'Maestro(a) de Aula',
-        telefono: '+58 416-8092241',
-        estado: true
-    },
-    {
-        cedula: 'V-12.609.412',
-        nombre: 'Mendoza, Elena Sofía',
-        nivel: 'Ambos',
-        cargo: 'Coordinador(a) Académico',
-        telefono: '+58 412-5540981',
-        estado: false
-    }
-];
+let docentesBD = [];
 
 const seccionesAdminDemo = [
     { id: 'PRI-2A', nivel: 'Primaria', etapa: '2do Grado', letra: 'A', nombre: '2do Grado A', cupo: 30, habilitada: true },
@@ -256,6 +250,7 @@ function mostrarInicio(boton) {
             </div>
         `;
         aplicarDatosEncabezadoAdmin(usuarioSesion, cargoSesion);
+        renderizarBotonPanelLateralIntegral(sessionStorage.getItem('mandel.integral') === '1', sessionStorage.getItem('mandel.rol') || '');
     });
 }
 
@@ -302,7 +297,7 @@ function actualizarSeccionesDesdePython(secciones) {
     if (aplicarFiltroTablaCalificaciones) aplicarFiltroTablaCalificaciones();
 }
 
-// ================= MÓDULO ESTUDIANTES (ADMINISTRACIÓN) =================
+// ================= UTILIDADES DE TEXTO Y FORMULARIO =================
 const CUPO_REFERENCIA_SECCION = 30;
 
 function normalizarBusquedaAdmin(texto) {
@@ -311,6 +306,27 @@ function normalizarBusquedaAdmin(texto) {
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .trim();
+}
+
+function capitalizarPalabras(valor) {
+    const raw = String(valor || '');
+    const formateado = raw.replace(/(^|\s+)([a-zA-ZáéíóúÁÉÍÓÚñÑüÜ])/g, (_match, esp, letra) => {
+        return `${esp}${letra.toLocaleUpperCase('es-VE')}`;
+    });
+    return { texto: formateado };
+}
+
+function aplicarCapitalizacionEnInput(inputEl) {
+    if (!inputEl) return;
+    const inicioSel = inputEl.selectionStart;
+    const finSel = inputEl.selectionEnd;
+    const res = capitalizarPalabras(inputEl.value);
+    if (res.texto !== inputEl.value) {
+        inputEl.value = res.texto;
+        if (typeof inicioSel === 'number' && typeof finSel === 'number') {
+            inputEl.setSelectionRange(inicioSel, finSel);
+        }
+    }
 }
 
 function calcularEdadDesdeFecha(fechaStr) {
@@ -352,11 +368,20 @@ function parsearGradoCursando(gradoTexto) {
     return { etapa: '1er', tipo: 'grado' };
 }
 
+function deshabilitarAutocompletadoEnContenedor(contenedor) {
+    if (!contenedor) return;
+    contenedor.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
+    contenedor.querySelectorAll('input').forEach(inp => {
+        inp.setAttribute('autocomplete', 'off');
+        inp.setAttribute('data-lpignore', 'true');
+    });
+}
+
+// ================= MÓDULO ESTUDIANTES (ADMINISTRACIÓN) =================
 function inicializarModuloEstudiantes(contenedor, subvista = '') {
     const botonesModo = Array.from(contenedor.querySelectorAll('.students-mode-btn'));
     const vistaConsulta = contenedor.querySelector('#students-consult-view');
     const vistaInscripcion = contenedor.querySelector('#students-enroll-view');
-    const btnVolverConsultar = contenedor.querySelector('#btn-switch-to-consult');
 
     const inpBuscarNombreCedula = contenedor.querySelector('#search-student-query');
     const selGrado = contenedor.querySelector('#filter-student-grado');
@@ -372,6 +397,9 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     const formInscripcion = contenedor.querySelector('#student-enrollment-form');
     const mensajeInscripcion = contenedor.querySelector('#student-enrollment-feedback');
 
+    const inpNombreEst = formInscripcion ? formInscripcion.querySelector('[name="nombre"]') : null;
+    const inpApellidoEst = formInscripcion ? formInscripcion.querySelector('[name="apellido"]') : null;
+    const inpDireccionEst = formInscripcion ? formInscripcion.querySelector('[name="direccion"]') : null;
     const selEtapaCurso = formInscripcion ? formInscripcion.querySelector('[name="etapa_curso"]') : null;
     const selTipoCursado = formInscripcion ? formInscripcion.querySelector('[name="tipo_cursado"]') : null;
     const selCodigoGrupo = formInscripcion ? formInscripcion.querySelector('[name="codigo_grupo"]') : null;
@@ -434,12 +462,12 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
                 btnGuardarEstudiante.textContent = 'Guardar cambios en base de datos';
             }
             formInscripcion.querySelector('[name="cedula"]').value = estudiante.cedula || '';
-            formInscripcion.querySelector('[name="nombre"]').value = estudiante.nombre || '';
-            formInscripcion.querySelector('[name="apellido"]').value = estudiante.apellido || '';
+            inpNombreEst.value = estudiante.nombre || '';
+            inpApellidoEst.value = estudiante.apellido || '';
             formInscripcion.querySelector('[name="fecha_nacimiento"]').value = estudiante.fecha_nacimiento || '';
             formInscripcion.querySelector('[name="sexo"]').value = estudiante.sexo || 'Masculino';
-            formInscripcion.querySelector('[name="telefono_estudiante"]').value = estudiante.telefono_estudiante || '';
-            formInscripcion.querySelector('[name="direccion"]').value = estudiante.direccion || '';
+            inpTelEstudiante.value = estudiante.telefono_estudiante || '';
+            inpDireccionEst.value = estudiante.direccion || '';
 
             const parsed = parsearGradoCursando(estudiante.grado_cursando);
             if (selEtapaCurso) selEtapaCurso.value = parsed.etapa;
@@ -447,7 +475,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             if (selCodigoGrupo) selCodigoGrupo.value = (estudiante.codigo_grupo || 'A').toUpperCase();
 
             formInscripcion.querySelector('[name="estado_estudiante"]').value = estudiante.estado_estudiante || 'ACTIVO';
-            formInscripcion.querySelector('[name="telefono_representante"]').value = estudiante.telefono_representante || '';
+            inpTelRepresentante.value = estudiante.telefono_representante || '';
             formInscripcion.querySelector('[name="asignatura_pendiente"]').value = estudiante.asignatura_pendiente || '';
         } else {
             cedulaEditando = null;
@@ -613,10 +641,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         btn.addEventListener('click', () => cambiarModo(btn.dataset.studentMode));
     });
 
-    if (btnVolverConsultar) {
-        btnVolverConsultar.addEventListener('click', () => cambiarModo('consultar'));
-    }
-
     tbodyTabla.addEventListener('click', (e) => {
         const btnEditar = e.target.closest('[data-edit-student-cedula]');
         if (!btnEditar) return;
@@ -644,6 +668,11 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         });
     }
 
+    [inpNombreEst, inpApellidoEst, inpDireccionEst].forEach(inp => {
+        if (!inp) return;
+        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
+    });
+
     [selEtapaCurso, selTipoCursado, selCodigoGrupo].forEach(el => {
         if (!el) return;
         el.addEventListener('change', actualizarConteoSeccionA);
@@ -659,8 +688,8 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             e.preventDefault();
             const datosForm = Object.fromEntries(new FormData(formInscripcion).entries());
             const cedula = String(datosForm.cedula || '').trim().toUpperCase();
-            const nombre = String(datosForm.nombre || '').trim();
-            const apellido = String(datosForm.apellido || '').trim();
+            const nombre = capitalizarPalabras(datosForm.nombre).texto.trim();
+            const apellido = capitalizarPalabras(datosForm.apellido).texto.trim();
             const fechaNacimiento = String(datosForm.fecha_nacimiento || '').trim();
             const gradoCursando = construirGradoCursando();
             const codigoGrupo = String(datosForm.codigo_grupo || 'A').trim().toUpperCase();
@@ -672,7 +701,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
                 nombre,
                 apellido,
                 fecha_nacimiento: fechaNacimiento,
-                direccion: String(datosForm.direccion || '').trim(),
+                direccion: capitalizarPalabras(datosForm.direccion).texto.trim(),
                 grado_cursando: gradoCursando,
                 codigo_grupo: codigoGrupo,
                 sexo: String(datosForm.sexo || '').trim(),
@@ -709,6 +738,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         });
     }
 
+    deshabilitarAutocompletadoEnContenedor(contenedor);
     poblarOpcionesGrupo(0);
     poblarFiltros();
     filtrarEstudiantes();
@@ -717,65 +747,140 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
 }
 
 // ================= MÓDULO DOCENTES (ADMINISTRACIÓN) =================
+function cargoDesdeNivelJS(nivel) {
+    const limpio = String(nivel || '').trim().toLowerCase();
+    if (limpio === 'primaria') return 'Docente - Primaria';
+    if (limpio === 'ambos') return 'Docente - Integral';
+    return 'Docente - Liceo';
+}
+
+function separarCedulaNacionalidad(cedulaStr, nacionalidadStr = '') {
+    const limpio = String(cedulaStr || '').trim().toUpperCase();
+    const nacLimpia = String(nacionalidadStr || '').trim().toLowerCase();
+    let prefijo = 'V';
+    if (nacLimpia.startsWith('ext') || limpio.startsWith('E')) {
+        prefijo = 'E';
+    }
+    const digitos = limpio.replace(/\D/g, '').slice(0, 9);
+    return { prefijo, digitos };
+}
+
 function inicializarModuloDocentes(contenedor) {
+    const botonesModo = Array.from(contenedor.querySelectorAll('.students-mode-btn'));
+    const vistaConsulta = contenedor.querySelector('#docentes-consult-view');
+    const vistaRegistro = contenedor.querySelector('#docentes-register-view');
+
     const selNivel = contenedor.querySelector('#filter-docente-nivel');
     const selEstado = contenedor.querySelector('#filter-docente-estado');
     const inpBuscar = contenedor.querySelector('#search-docente');
     const contador = contenedor.querySelector('#docentes-admin-count');
     const tbody = contenedor.querySelector('#docentes-admin-tbody');
 
-    const btnToggleForm = contenedor.querySelector('#btn-toggle-docente-form');
-    const cardForm = contenedor.querySelector('#docente-form-card');
     const tituloForm = contenedor.querySelector('#docente-form-title');
+    const btnGuardarDocente = contenedor.querySelector('#btn-submit-docente-form');
     const formDocente = contenedor.querySelector('#docente-form');
     const btnCancelarEdicion = contenedor.querySelector('#btn-cancel-docente-edit');
     const feedback = contenedor.querySelector('#docente-form-feedback');
 
-    const inpCedula = formDocente.querySelector('[name="cedula"]');
+    const selPrefijoCedula = formDocente.querySelector('[name="prefijo_cedula"]');
+    const inpCedulaDigitos = formDocente.querySelector('[name="cedula_digitos"]');
     const inpNombre = formDocente.querySelector('[name="nombre"]');
+    const inpApellido = formDocente.querySelector('[name="apellido"]');
+    const inpFechaNacimiento = formDocente.querySelector('[name="fecha_nacimiento"]');
+    const selSexo = formDocente.querySelector('[name="sexo"]');
+    const inpTelefono = formDocente.querySelector('[name="telefono"]');
+    const inpCorreo = formDocente.querySelector('[name="correo"]');
+    const inpDireccion = formDocente.querySelector('[name="direccion"]');
+    const selGradoAcademico = formDocente.querySelector('[name="grado_academico"]');
     const selFormNivel = formDocente.querySelector('[name="nivel"]');
     const inpCargo = formDocente.querySelector('[name="cargo"]');
-    const inpTelefono = formDocente.querySelector('[name="telefono"]');
-    const selFormEstado = formDocente.querySelector('[name="estado"]');
+    const selFormEstado = formDocente.querySelector('[name="estado_laboral"]');
 
     let cedulaEditando = null;
+    let errorCargaDocentes = '';
 
-    function abrirFormularioNuevo() {
-        cedulaEditando = null;
-        tituloForm.textContent = 'Registrar Nuevo Docente';
-        inpCedula.disabled = false;
-        formDocente.reset();
-        selFormEstado.value = 'activo';
-        btnCancelarEdicion.hidden = true;
-        cardForm.hidden = false;
-        inpCedula.focus();
+    function sincronizarCargoInformativo() {
+        if (inpCargo) {
+            inpCargo.value = cargoDesdeNivelJS(selFormNivel.value);
+        }
     }
 
-    function abrirFormularioEditar(docente) {
-        cedulaEditando = docente.cedula;
-        tituloForm.textContent = `Ajustar Datos del Docente (${docente.cedula})`;
-        inpCedula.value = docente.cedula;
-        inpCedula.disabled = true;
-        inpNombre.value = docente.nombre;
-        selFormNivel.value = docente.nivel;
-        inpCargo.value = docente.cargo;
-        inpTelefono.value = docente.telefono || '';
-        selFormEstado.value = docente.estado ? 'activo' : 'inactivo';
-        btnCancelarEdicion.hidden = false;
-        cardForm.hidden = false;
-        inpNombre.focus();
+    function configurarFormularioDocente(modoEdicion, docente = null) {
+        if (modoEdicion && docente) {
+            cedulaEditando = docente.cedula;
+            tituloForm.textContent = `Editar Datos del Docente (${docente.cedula})`;
+            if (btnGuardarDocente) btnGuardarDocente.textContent = 'Guardar cambios en base de datos';
+            const separada = separarCedulaNacionalidad(docente.cedula, docente.nacionalidad);
+            selPrefijoCedula.value = separada.prefijo;
+            inpCedulaDigitos.value = separada.digitos;
+            inpNombre.value = docente.nombre || '';
+            inpApellido.value = docente.apellido || '';
+            inpFechaNacimiento.value = docente.fecha_nacimiento || '';
+            selSexo.value = docente.sexo || 'No especificado';
+            inpTelefono.value = docente.telefono || '';
+            inpCorreo.value = docente.correo || '';
+            inpDireccion.value = docente.direccion || '';
+            selGradoAcademico.value = docente.grado_academico || 'Licenciado';
+            selFormNivel.value = docente.nivel || 'Liceo';
+            selFormEstado.value = docente.estado ? 'ACTIVO' : 'INACTIVO';
+            btnCancelarEdicion.hidden = false;
+        } else {
+            cedulaEditando = null;
+            tituloForm.textContent = 'Registrar Nuevo Docente';
+            if (btnGuardarDocente) btnGuardarDocente.textContent = 'Guardar docente y crear usuario';
+            formDocente.reset();
+            selPrefijoCedula.value = 'V';
+            selSexo.value = 'No especificado';
+            selGradoAcademico.value = 'Licenciado';
+            selFormNivel.value = 'Liceo';
+            selFormEstado.value = 'ACTIVO';
+            btnCancelarEdicion.hidden = true;
+        }
+        sincronizarCargoInformativo();
+    }
+
+    function cambiarModoDocentes(modo, docenteParaEditar = null) {
+        const esRegistrar = modo === 'registrar';
+        botonesModo.forEach(btn => {
+            const activa = btn.dataset.docenteMode === modo;
+            btn.classList.toggle('is-active', activa);
+            btn.setAttribute('aria-selected', String(activa));
+        });
+        if (vistaConsulta) {
+            vistaConsulta.hidden = esRegistrar;
+            vistaConsulta.style.display = esRegistrar ? 'none' : 'flex';
+        }
+        if (vistaRegistro) {
+            vistaRegistro.hidden = !esRegistrar;
+            vistaRegistro.style.display = esRegistrar ? 'flex' : 'none';
+        }
+        if (!esRegistrar) {
+            cedulaEditando = null;
+            if (feedback) feedback.hidden = true;
+            cargarDocentesDesdeBD();
+        } else if (docenteParaEditar) {
+            configurarFormularioDocente(true, docenteParaEditar);
+        } else {
+            configurarFormularioDocente(false);
+        }
     }
 
     function renderizarTablaDocentes() {
         const q = normalizarBusquedaAdmin(inpBuscar.value);
+        const digitosQuery = String(inpBuscar.value || '').replace(/\D/g, '');
         const nivelFiltro = selNivel.value;
         const estadoFiltro = selEstado.value;
 
-        const filtrados = docentesAdminDemo.filter(doc => {
+        const filtrados = docentesBD.filter(doc => {
+            const cedulaDigitos = String(doc.cedula || '').replace(/\D/g, '');
+            const coincidePrefijoCedula = digitosQuery.length > 0 && cedulaDigitos.startsWith(digitosQuery);
             if (nivelFiltro && doc.nivel !== nivelFiltro) return false;
             if (estadoFiltro === 'activo' && !doc.estado) return false;
             if (estadoFiltro === 'inactivo' && doc.estado) return false;
-            if (q && !normalizarBusquedaAdmin(`${doc.cedula} ${doc.nombre} ${doc.cargo} ${doc.nivel}`).includes(q)) {
+            const texto = normalizarBusquedaAdmin(
+                `${doc.cedula} ${doc.nombre} ${doc.apellido} ${doc.cargo} ${doc.nivel} ${doc.correo} ${doc.telefono}`
+            );
+            if (q && !texto.includes(q) && !coincidePrefijoCedula) {
                 return false;
             }
             return true;
@@ -785,123 +890,158 @@ function inicializarModuloDocentes(contenedor) {
 
         if (!filtrados.length) {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td colspan="7" style="text-align:center; padding: 18px; color: #777;">No se encontraron docentes con los filtros actuales.</td>';
+            let msg = 'No hay docentes registrados en la base de datos.';
+            if (errorCargaDocentes) {
+                msg = errorCargaDocentes;
+            } else if (docentesBD.length > 0) {
+                msg = 'No se encontraron docentes con los filtros actuales.';
+            }
+            tr.innerHTML = `<td colspan="7" style="text-align:center; padding: 18px; color: #777;">${msg}</td>`;
             tbody.appendChild(tr);
         } else {
             filtrados.forEach(doc => {
+                const nombreCompleto = [doc.apellido, doc.nombre].filter(Boolean).join(', ');
+                const nivelLower = String(doc.nivel || 'liceo').toLowerCase();
+                const claseNivel = ['primaria', 'liceo', 'ambos'].includes(nivelLower) ? nivelLower : 'liceo';
+                const claseEstado = doc.estado ? 'student-status-badge--activo' : 'student-status-badge--inactivo';
+                const textoEstado = doc.estado ? 'Activo' : 'Inactivo';
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td><strong>${doc.cedula}</strong></td>
-                    <td>${doc.nombre}</td>
-                    <td><span class="docente-level-pill docente-level-pill--${doc.nivel.toLowerCase()}">${doc.nivel}</span></td>
-                    <td>${doc.cargo}</td>
+                    <td>${nombreCompleto || '—'}</td>
+                    <td><span class="docente-level-pill docente-level-pill--${claseNivel}">${doc.nivel || 'Liceo'}</span></td>
+                    <td>${doc.cargo || cargoDesdeNivelJS(doc.nivel)}</td>
                     <td>${doc.telefono || '—'}</td>
+                    <td><span class="student-status-badge ${claseEstado}">${textoEstado}</span></td>
                     <td>
-                        <label class="student-status-switch">
-                            <input type="checkbox" class="docente-status-toggle" data-cedula="${doc.cedula}" ${doc.estado ? 'checked' : ''}>
-                            <span>${doc.estado ? 'Activo' : 'Inactivo'}</span>
-                        </label>
-                    </td>
-                    <td>
-                        <button type="button" class="docente-edit-btn" data-edit-cedula="${doc.cedula}">Ajustar</button>
+                        <button type="button" class="docente-edit-btn" data-edit-docente-cedula="${doc.cedula}">Editar</button>
                     </td>
                 `;
                 tbody.appendChild(tr);
             });
         }
 
-        contador.textContent = `${filtrados.length} ${filtrados.length === 1 ? 'docente registrado' : 'docentes registrados'}`;
+        if (!docentesBD.length) {
+            contador.textContent = 'No hay docentes registrados';
+        } else {
+            contador.textContent = `${filtrados.length} ${filtrados.length === 1 ? 'docente encontrado' : 'docentes encontrados'}`;
+        }
     }
+
+    async function cargarDocentesDesdeBD() {
+        errorCargaDocentes = '';
+        if (window.eel && typeof window.eel.listar_docentes === 'function') {
+            try {
+                const respuesta = await window.eel.listar_docentes()();
+                if (respuesta && respuesta.ok) {
+                    docentesBD = Array.isArray(respuesta.docentes) ? respuesta.docentes : [];
+                } else {
+                    docentesBD = [];
+                    errorCargaDocentes = (respuesta && respuesta.mensaje) || 'No se pudieron cargar los docentes desde la base de datos.';
+                }
+            } catch (_error) {
+                docentesBD = [];
+                errorCargaDocentes = 'No hay conexión con la base de datos para consultar docentes.';
+            }
+        } else {
+            docentesBD = [];
+            errorCargaDocentes = 'Servicio de base de datos no disponible.';
+        }
+        renderizarTablaDocentes();
+    }
+
+    botonesModo.forEach(btn => {
+        btn.addEventListener('click', () => cambiarModoDocentes(btn.dataset.docenteMode));
+    });
+
+    selFormNivel.addEventListener('change', sincronizarCargoInformativo);
+
+    inpCedulaDigitos.addEventListener('input', () => {
+        inpCedulaDigitos.value = String(inpCedulaDigitos.value || '').replace(/\D/g, '').slice(0, 9);
+    });
+
+    inpTelefono.addEventListener('input', () => limitarTelefonoVE(inpTelefono));
+
+    [inpNombre, inpApellido, inpDireccion].forEach(inp => {
+        if (!inp) return;
+        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
+    });
 
     [selNivel, selEstado, inpBuscar].forEach(el => {
         el.addEventListener('change', renderizarTablaDocentes);
         el.addEventListener('input', renderizarTablaDocentes);
     });
 
-    btnToggleForm.addEventListener('click', () => {
-        if (!cardForm.hidden && !cedulaEditando) {
-            cardForm.hidden = true;
-        } else {
-            abrirFormularioNuevo();
-        }
-    });
-
-    btnCancelarEdicion.addEventListener('click', () => {
-        cedulaEditando = null;
-        formDocente.reset();
-        inpCedula.disabled = false;
-        cardForm.hidden = true;
-    });
-
-    tbody.addEventListener('change', (e) => {
-        if (!e.target.matches('.docente-status-toggle')) return;
-        const doc = docentesAdminDemo.find(item => item.cedula === e.target.dataset.cedula);
-        if (!doc) return;
-        doc.estado = e.target.checked;
-        const etiqueta = e.target.closest('.student-status-switch')?.querySelector('span');
-        if (etiqueta) etiqueta.textContent = e.target.checked ? 'Activo' : 'Inactivo';
-        renderizarTablaDocentes();
-    });
+    btnCancelarEdicion.addEventListener('click', () => cambiarModoDocentes('consultar'));
 
     tbody.addEventListener('click', (e) => {
-        const btnEditar = e.target.closest('[data-edit-cedula]');
+        const btnEditar = e.target.closest('[data-edit-docente-cedula]');
         if (!btnEditar) return;
-        const doc = docentesAdminDemo.find(item => item.cedula === btnEditar.dataset.editCedula);
-        if (doc) abrirFormularioEditar(doc);
+        const doc = docentesBD.find(item => item.cedula === btnEditar.dataset.editDocenteCedula);
+        if (doc) cambiarModoDocentes('registrar', doc);
     });
 
-    formDocente.addEventListener('submit', (e) => {
+    formDocente.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const cedula = (cedulaEditando || inpCedula.value).trim().toUpperCase();
-        const nombre = inpNombre.value.trim();
+        const prefijo = (selPrefijoCedula.value || 'V').toUpperCase() === 'E' ? 'E' : 'V';
+        const digitos = String(inpCedulaDigitos.value || '').replace(/\D/g, '').slice(0, 9);
+        const cedulaCompleta = digitos ? `${prefijo}-${digitos}` : '';
+        const nacionalidad = prefijo === 'E' ? 'Extranjero' : 'Venezolano';
+        const nombre = capitalizarPalabras(inpNombre.value).texto.trim();
+        const apellido = capitalizarPalabras(inpApellido.value).texto.trim();
         const nivel = selFormNivel.value;
-        const cargo = inpCargo.value.trim();
-        const telefono = inpTelefono.value.trim();
-        const activo = selFormEstado.value === 'activo';
+        const cargo = cargoDesdeNivelJS(nivel);
+        const estadoLaboral = selFormEstado.value;
 
-        if (!cedula || !nombre || !cargo) return;
+        if (!cedulaCompleta || !nombre || !apellido) return;
 
-        if (cedulaEditando) {
-            const doc = docentesAdminDemo.find(item => item.cedula === cedulaEditando);
-            if (doc) {
-                doc.nombre = nombre;
-                doc.nivel = nivel;
-                doc.cargo = cargo;
-                doc.telefono = telefono;
-                doc.estado = activo;
-            }
-            feedback.textContent = `Datos actualizados para ${nombre} (${cargo}).`;
-        } else {
-            const duplicado = docentesAdminDemo.find(item => item.cedula === cedula);
-            if (duplicado) {
-                duplicado.nombre = nombre;
-                duplicado.nivel = nivel;
-                duplicado.cargo = cargo;
-                duplicado.telefono = telefono;
-                duplicado.estado = activo;
-                feedback.textContent = `Docente existente actualizado: ${nombre}.`;
+        const payload = {
+            cedula: cedulaCompleta,
+            nacionalidad,
+            nombre,
+            apellido,
+            fecha_nacimiento: inpFechaNacimiento.value.trim(),
+            sexo: selSexo.value,
+            telefono: String(inpTelefono.value || '').replace(/\D/g, '').slice(0, 11),
+            correo: inpCorreo.value.trim(),
+            direccion: capitalizarPalabras(inpDireccion.value).texto.trim(),
+            grado_academico: selGradoAcademico.value,
+            nivel,
+            cargo,
+            asignatura_impartida: nivel,
+            estado_laboral: estadoLaboral
+        };
+
+        try {
+            let respuesta = null;
+            if (cedulaEditando && window.eel && typeof window.eel.actualizar_docente === 'function') {
+                respuesta = await window.eel.actualizar_docente(cedulaEditando, payload)();
+            } else if (window.eel && typeof window.eel.guardar_docente === 'function') {
+                respuesta = await window.eel.guardar_docente(payload)();
             } else {
-                docentesAdminDemo.unshift({
-                    cedula,
-                    nombre,
-                    nivel,
-                    cargo,
-                    telefono,
-                    estado: activo
-                });
-                feedback.textContent = `Docente ${nombre} registrado en el plantel.`;
+                feedback.hidden = false;
+                feedback.textContent = 'No se pudo conectar con Python para guardar el docente.';
+                return;
             }
-        }
 
-        feedback.hidden = false;
-        renderizarTablaDocentes();
-        cedulaEditando = null;
-        inpCedula.disabled = false;
-        formDocente.reset();
-        cardForm.hidden = true;
+            feedback.hidden = false;
+            if (respuesta && respuesta.ok) {
+                feedback.textContent = respuesta.mensaje || 'Docente guardado en la base de datos.';
+                configurarFormularioDocente(false);
+                await cargarDocentesDesdeBD();
+            } else {
+                feedback.textContent = (respuesta && respuesta.mensaje) || 'No se pudo guardar el docente.';
+            }
+        } catch (_error) {
+            feedback.hidden = false;
+            feedback.textContent = 'Ocurrió un error al comunicarse con la base de datos.';
+        }
     });
 
+    deshabilitarAutocompletadoEnContenedor(contenedor);
     renderizarTablaDocentes();
+    cargarDocentesDesdeBD();
+    cambiarModoDocentes('consultar');
 }
 
 // ================= MÓDULO SECCIONES (ADMINISTRACIÓN) =================
@@ -1064,6 +1204,7 @@ function inicializarModuloSecciones(contenedor) {
         renderizarTablaSecciones();
     });
 
+    deshabilitarAutocompletadoEnContenedor(contenedor);
     renderizarTablaSecciones();
 }
 
@@ -1085,7 +1226,7 @@ function inicializarModuloMaterias(contenedor) {
 
     function poblarSelectsMaterias() {
         const cursosLiceo = seccionesAdminDemo.filter(s => s.habilitada && s.nivel === 'Liceo');
-        const docentesActivos = docentesAdminDemo.filter(d => d.estado && d.nivel !== 'Primaria');
+        const docentesActivos = docentesBD.filter(d => d.estado && d.nivel !== 'Primaria');
 
         selCurso.replaceChildren();
         cursosLiceo.forEach(c => selCurso.add(new Option(c.nombre, c.nombre)));
@@ -1094,7 +1235,10 @@ function inicializarModuloMaterias(contenedor) {
         materiasFijasLiceo.forEach(m => selMateria.add(new Option(m, m)));
 
         selDocente.replaceChildren();
-        docentesActivos.forEach(d => selDocente.add(new Option(`${d.nombre} (${d.cargo})`, d.nombre)));
+        docentesActivos.forEach(d => {
+            const nombreFmt = [d.apellido, d.nombre].filter(Boolean).join(', ');
+            selDocente.add(new Option(`${nombreFmt} (${d.cargo})`, nombreFmt));
+        });
 
         const docentePrev = filtroDocente.value;
         const cursoPrev = filtroCurso.value;
@@ -1203,6 +1347,7 @@ function inicializarModuloMaterias(contenedor) {
         el.addEventListener('input', renderizarTablaAsignaciones);
     });
 
+    deshabilitarAutocompletadoEnContenedor(contenedor);
     poblarSelectsMaterias();
     renderizarTablaAsignaciones();
 }
@@ -1444,96 +1589,142 @@ function seleccionarModulo(modulo, boton, subvista = '') {
         if (modulo === 'Docentes') {
             contenidoInterno = `
                 <section class="docentes-admin-module">
-                    <div class="widget docentes-admin-toolbar">
-                        <div class="docentes-filters-grid">
-                            <div class="students-filter-field">
-                                <label class="admin-label" for="filter-docente-nivel">Nivel</label>
-                                <select id="filter-docente-nivel" class="students-select">
-                                    <option value="">Todos los niveles</option>
-                                    <option value="Primaria">Primaria</option>
-                                    <option value="Liceo">Liceo</option>
-                                    <option value="Ambos">Ambos niveles</option>
-                                </select>
+                    <div class="widget docentes-unified-card">
+                        <div class="students-mode-switch" role="tablist" aria-label="Acción del módulo Docentes">
+                            <button type="button" class="students-mode-btn is-active" role="tab" aria-selected="true" data-docente-mode="consultar">Consultar Docentes</button>
+                            <button type="button" class="students-mode-btn" role="tab" aria-selected="false" data-docente-mode="registrar">Registrar Docente</button>
+                        </div>
+
+                        <div id="docentes-consult-view" class="students-view-panel" style="display:flex; flex-direction:column; gap:14px;">
+                            <div class="docentes-filters-grid">
+                                <div class="students-filter-field">
+                                    <label class="admin-label" for="filter-docente-nivel">Nivel</label>
+                                    <select id="filter-docente-nivel" class="students-select">
+                                        <option value="">Todos los niveles</option>
+                                        <option value="Primaria">Primaria</option>
+                                        <option value="Liceo">Liceo</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label" for="filter-docente-estado">Estado</label>
+                                    <select id="filter-docente-estado" class="students-select">
+                                        <option value="">Todos</option>
+                                        <option value="activo">Activo</option>
+                                        <option value="inactivo">Inactivo</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label" for="search-docente">Buscar por nombre, cédula o cargo</label>
+                                    <input id="search-docente" class="admin-input" type="search" placeholder="Ej. V-19450123, E-84210554 o González...">
+                                </div>
                             </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label" for="filter-docente-estado">Participación</label>
-                                <select id="filter-docente-estado" class="students-select">
-                                    <option value="">Todos</option>
-                                    <option value="activo">Activos</option>
-                                    <option value="inactivo">Deshabilitados</option>
-                                </select>
+
+                            <div class="docentes-actions-bar">
+                                <span id="docentes-admin-count" class="students-admin-count" role="status" aria-live="polite">No hay docentes registrados</span>
                             </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label" for="search-docente">Buscar por nombre, cédula o cargo</label>
-                                <input id="search-docente" class="admin-input" type="search" placeholder="Ej. Rojas, V-14.852.369 o Coordinador...">
+
+                            <div class="grade-table-scroll">
+                                <table class="admin-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Cédula</th>
+                                            <th>Apellidos y Nombres</th>
+                                            <th>Nivel</th>
+                                            <th>Cargo</th>
+                                            <th>Teléfono</th>
+                                            <th>Estado</th>
+                                            <th>Acción</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="docentes-admin-tbody"></tbody>
+                                </table>
                             </div>
                         </div>
 
-                        <div class="students-admin-actions-bar">
-                            <span id="docentes-admin-count" class="students-admin-count" role="status" aria-live="polite"></span>
-                            <button type="button" class="btn-amarillo students-enroll-toggle-btn" id="btn-toggle-docente-form">+ Registrar Docente</button>
-                        </div>
-                    </div>
+                        <div id="docentes-register-view" class="students-view-panel docentes-form-card" hidden>
+                            <div class="docentes-form-header">
+                                <h3 id="docente-form-title">Registrar Nuevo Docente</h3>
+                            </div>
 
-                    <div class="widget docentes-form-card" id="docente-form-card" hidden>
-                        <h3 id="docente-form-title">Registrar Nuevo Docente</h3>
-                        <form id="docente-form" class="docentes-form-grid">
-                            <div class="students-filter-field">
-                                <label class="admin-label">Cédula de Identidad</label>
-                                <input type="text" name="cedula" class="admin-input" placeholder="Ej. V-19.450.123" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Apellidos y Nombres</label>
-                                <input type="text" name="nombre" class="admin-input" placeholder="Ej. González, Angher" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Nivel de desempeño</label>
-                                <select name="nivel" class="students-select">
-                                    <option value="Liceo">Media General (Liceo)</option>
-                                    <option value="Primaria">Educación Básica (Primaria)</option>
-                                    <option value="Ambos">Ambos niveles</option>
-                                </select>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Cargo / Rol</label>
-                                <input type="text" name="cargo" class="admin-input" placeholder="Ej. Docente • Media General" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Teléfono de contacto</label>
-                                <input type="text" name="telefono" class="admin-input" placeholder="Ej. +58 412-0000000">
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Estado en el plantel</label>
-                                <select name="estado" class="students-select">
-                                    <option value="activo">Activo</option>
-                                    <option value="inactivo">Deshabilitado</option>
-                                </select>
-                            </div>
-                            <div class="docentes-form-actions">
-                                <button type="button" class="docente-cancel-btn" id="btn-cancel-docente-edit" hidden>Cancelar</button>
-                                <button type="submit" class="btn-amarillo">Guardar docente</button>
-                            </div>
-                        </form>
-                    </div>
+                            <form id="docente-form" class="docentes-form-grid">
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Cédula (V- Nacional / E- Extranjera) *</label>
+                                    <div class="docentes-cedula-split">
+                                        <select name="prefijo_cedula" class="students-select" aria-label="Prefijo de cédula">
+                                            <option value="V">V-</option>
+                                            <option value="E">E-</option>
+                                        </select>
+                                        <input type="text" name="cedula_digitos" class="admin-input" inputmode="numeric" maxlength="9" placeholder="Ej. 19450123" required>
+                                    </div>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Nombres *</label>
+                                    <input type="text" name="nombre" class="admin-input" placeholder="Ej. Angher" required>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Apellidos *</label>
+                                    <input type="text" name="apellido" class="admin-input" placeholder="Ej. González" required>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Fecha de nacimiento</label>
+                                    <input type="date" name="fecha_nacimiento" class="admin-input">
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Sexo</label>
+                                    <select name="sexo" class="students-select">
+                                        <option value="No especificado">Seleccionar...</option>
+                                        <option value="Masculino">Masculino</option>
+                                        <option value="Femenino">Femenino</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Teléfono (máx. 11 dígitos)</label>
+                                    <input type="tel" name="telefono" class="admin-input" maxlength="11" inputmode="numeric" placeholder="Ej. 04120000000">
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Correo electrónico</label>
+                                    <input type="email" name="correo" class="admin-input" placeholder="Ej. docente@mandelia.edu.ve">
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Grado académico</label>
+                                    <select name="grado_academico" class="students-select">
+                                        <option value="T.S.U">T.S.U</option>
+                                        <option value="Licenciado">Licenciado</option>
+                                        <option value="Profesor">Profesor</option>
+                                        <option value="Ingeniero">Ingeniero</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Nivel</label>
+                                    <select name="nivel" class="students-select">
+                                        <option value="Liceo">Liceo</option>
+                                        <option value="Primaria">Primaria</option>
+                                        <option value="Ambos">Ambos</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Cargo (automático según nivel)</label>
+                                    <input type="text" name="cargo" class="admin-input" value="Docente - Liceo" readonly disabled>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Estado laboral</label>
+                                    <select name="estado_laboral" class="students-select">
+                                        <option value="ACTIVO">ACTIVO</option>
+                                        <option value="INACTIVO">INACTIVO</option>
+                                    </select>
+                                </div>
+                                <div class="students-filter-field">
+                                    <label class="admin-label">Dirección de habitación</label>
+                                    <input type="text" name="direccion" class="admin-input" placeholder="Ej. Charallave, Miranda">
+                                </div>
 
-                    <p id="docente-form-feedback" class="students-enrollment-feedback" hidden></p>
+                                <div class="docentes-form-actions">
+                                    <button type="button" class="docente-cancel-btn" id="btn-cancel-docente-edit" hidden>Cancelar edición</button>
+                                    <button type="submit" id="btn-submit-docente-form" class="btn-amarillo">Guardar docente y crear usuario</button>
+                                </div>
+                            </form>
 
-                    <div class="widget">
-                        <div class="grade-table-scroll">
-                            <table class="admin-table">
-                                <thead>
-                                    <tr>
-                                        <th>Cédula</th>
-                                        <th>Apellidos y Nombres</th>
-                                        <th>Nivel</th>
-                                        <th>Cargo</th>
-                                        <th>Teléfono</th>
-                                        <th>Estado</th>
-                                        <th>Acción</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="docentes-admin-tbody"></tbody>
-                            </table>
+                            <p id="docente-form-feedback" class="students-enrollment-feedback" hidden></p>
                         </div>
                     </div>
                 </section>
@@ -1715,7 +1906,7 @@ function seleccionarModulo(modulo, boton, subvista = '') {
             },
             Docentes: {
                 subtitulo: 'Nómina, cargos y estado del personal docente',
-                descripcion: 'Registra nuevos docentes, ajusta nombres o cargos y deshabilita los que ya no participan en el plantel.',
+                descripcion: 'Consulta docentes desde la base de datos, registra o edita sus datos (V- / E-) y genera automáticamente su usuario en el sistema.',
                 icono: '../img/img_profesor.png',
                 marcaClase: 'grade-module-mark'
             },
@@ -1914,7 +2105,7 @@ function enviarConsultaIA(texto) {
 // ================= 6. EVENTOS GLOBALES =================
 document.getElementById('actions-nav').addEventListener('click', (event) => {
     const boton = event.target.closest('.nav-btn');
-    if (!boton) return;
+    if (!boton || boton.id === 'btn-nav-switch-panel') return;
 
     if (boton.dataset.action === 'home') {
         mostrarInicio(boton);

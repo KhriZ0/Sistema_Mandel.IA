@@ -7,6 +7,9 @@ from database import (
     guardar_estudiante_bd,
     actualizar_estado_estudiante_bd,
     actualizar_estudiante_bd,
+    listar_docentes_bd,
+    guardar_docente_bd,
+    actualizar_docente_bd,
 )
 
 ROOT_DIR = Path(__file__).parent
@@ -44,6 +47,21 @@ def actualizar_estudiante(cedula_original: str, datos: dict) -> dict:
     return actualizar_estudiante_bd(cedula_original, datos)
 
 
+@eel.expose
+def listar_docentes() -> dict:
+    return listar_docentes_bd()
+
+
+@eel.expose
+def guardar_docente(datos: dict) -> dict:
+    return guardar_docente_bd(datos)
+
+
+@eel.expose
+def actualizar_docente(cedula_original: str, datos: dict) -> dict:
+    return actualizar_docente_bd(cedula_original, datos)
+
+
 if __name__ == "__main__":
     opciones_app = {
         "size": (1280, 800),
@@ -53,6 +71,9 @@ if __name__ == "__main__":
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-save-password-bubble",
+            "--disable-autofill-keyboard-accessory-view",
+            "--password-store=basic",
+            "--disable-features=PasswordManagerOnboarding,AutofillServerCommunication,OfferToSavePasswords",
         ],
     }
 

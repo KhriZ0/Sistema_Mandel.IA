@@ -1,14 +1,96 @@
 // ================= ESTADO GLOBAL Y VARIABLES DE CONTROL =================
 const parametrosAccesoLiceo = new URLSearchParams(window.location.search);
-const usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAccesoLiceo.get('usuario') || 'Docente';
-const cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAccesoLiceo.get('cargo') || 'Docente • Media General';
+let usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAccesoLiceo.get('usuario') || 'Docente';
+let cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAccesoLiceo.get('cargo') || 'Docente • Media General';
+let rolSesion = sessionStorage.getItem('mandel.rol') || parametrosAccesoLiceo.get('rol') || 'docente';
+let esDocenteIntegral = sessionStorage.getItem('mandel.integral') === '1';
 
-document.querySelectorAll('[data-session-user]').forEach(elemento => {
-    elemento.textContent = usuarioSesion;
-});
-document.querySelectorAll('[data-session-role]').forEach(elemento => {
-    elemento.textContent = cargoSesion;
-});
+function aplicarEncabezadoLiceo() {
+    document.querySelectorAll('[data-session-user]').forEach(elemento => {
+        elemento.textContent = usuarioSesion;
+    });
+    document.querySelectorAll('[data-session-role]').forEach(elemento => {
+        elemento.textContent = cargoSesion;
+    });
+}
+
+function renderizarBotonCambioPanelLiceo() {
+    const navLateral = document.getElementById('actions-nav');
+    if (!navLateral) return;
+    const existente = document.getElementById('btn-nav-switch-panel');
+
+    if (!esDocenteIntegral) {
+        if (existente) existente.remove();
+        return;
+    }
+
+    let btn = existente;
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-nav-switch-panel';
+        btn.className = 'nav-btn';
+        btn.style.marginTop = '10px';
+        btn.style.borderTop = '1px solid #edf0ee';
+        btn.style.paddingTop = '12px';
+        navLateral.appendChild(btn);
+    }
+
+    btn.innerHTML = `
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 16V4m0 0L3 8m4-4 4 4"/>
+            <path d="M17 8v12m0 0 4-4m-4 4-4-4"/>
+        </svg>
+        <span>Ir a primaria</span>
+    `;
+
+    btn.onclick = () => {
+        sessionStorage.setItem('mandel.rol', 'docente_primaria');
+        const params = new URLSearchParams({ usuario: usuarioSesion, rol: 'docente_primaria' });
+        window.location.href = `/primaria/primaria_dashboard.html?${params.toString()}`;
+    };
+}
+
+async function sincronizarSesionLiceoDesdeBD() {
+    const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAccesoLiceo.get('usuario') || '';
+    const rolInicial = sessionStorage.getItem('mandel.rol') || parametrosAccesoLiceo.get('rol') || 'docente';
+
+    if (window.eel && typeof window.eel.obtener_datos_sesion === 'function' && usuarioInicial) {
+        try {
+            const respuesta = await window.eel.obtener_datos_sesion(usuarioInicial, rolInicial)();
+            if (respuesta && respuesta.ok) {
+                usuarioSesion = respuesta.usuario || usuarioSesion;
+                cargoSesion = respuesta.cargo || cargoSesion;
+                rolSesion = respuesta.rol || rolInicial;
+                esDocenteIntegral = Boolean(respuesta.es_integral);
+
+                sessionStorage.setItem('mandel.usuario', usuarioSesion);
+                sessionStorage.setItem('mandel.rol', rolSesion);
+                sessionStorage.setItem('mandel.cargo', cargoSesion);
+                sessionStorage.setItem('mandel.integral', esDocenteIntegral ? '1' : '0');
+                aplicarEncabezadoLiceo();
+                renderizarBotonCambioPanelLiceo();
+                return;
+            }
+        } catch (_error) {
+            // Si aún se está conectando Eel, mantiene los valores actuales
+        }
+    }
+
+    aplicarEncabezadoLiceo();
+    renderizarBotonCambioPanelLiceo();
+}
+
+function aplicarAtributosPrivacidadInputs(contenedor) {
+    if (!contenedor) return;
+    contenedor.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
+    contenedor.querySelectorAll('input').forEach(inp => {
+        inp.setAttribute('autocomplete', 'off');
+        inp.setAttribute('data-lpignore', 'true');
+    });
+}
+
+aplicarEncabezadoLiceo();
 
 let temporizadorCargaModulo = null;
 let observadorTablaCalificaciones = null;
@@ -1134,7 +1216,6 @@ function seleccionarAccion(modulo, boton) {
             `;
         }
 
-        // --- MÓDULO: SUBIR PLANILLA (Detección automática de materia y curso) ---
         if (modulo === 'Subir Planilla') {
             contenidoModulo = `
                 <section class="sheet-upload-section" aria-label="Carga de planilla de calificaciones">
@@ -1183,7 +1264,6 @@ function seleccionarAccion(modulo, boton) {
             `;
         }
 
-        // --- MÓDULO: CARGAR CALIFICACIONES (Escala 1 a 20 por Momentos) ---
         if (modulo === 'Cargar Calificaciones') {
             contenidoModulo = `
                 <section class="grade-selection-panel" id="grade-selection-view" aria-label="Listado de materias asignadas">
@@ -1268,7 +1348,6 @@ function seleccionarAccion(modulo, boton) {
             `;
         }
 
-        // --- MÓDULO: CURSOS ---
         if (modulo === 'Cursos') {
             contenidoModulo = `
                 <section class="course-catalog" aria-labelledby="course-catalog-title">
@@ -1450,6 +1529,7 @@ function seleccionarAccion(modulo, boton) {
             ${encabezadoModulo}
             ${contenidoModulo}
         `;
+        aplicarAtributosPrivacidadInputs(contenedor);
 
         if (modulo === 'Ver Horarios') {
             renderizarHorarioSemanalLiceo();
@@ -1679,10 +1759,10 @@ function enviarMensaje(event) {
     }, 450);
 }
 
-// ================= 6. EVENTOS GLOBALES =================
+// ================= 5. EVENTOS GLOBALES =================
 document.getElementById('actions-nav').addEventListener('click', (event) => {
     const boton = event.target.closest('.nav-btn');
-    if (!boton) return;
+    if (!boton || boton.id === 'btn-nav-switch-panel') return;
 
     if (boton.dataset.action === 'home') {
         mostrarInicio(boton);
@@ -1736,4 +1816,9 @@ document.addEventListener('keydown', (event) => {
             btnCed.setAttribute('aria-expanded', 'false');
         }
     }
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+    aplicarAtributosPrivacidadInputs(document.body);
+    sincronizarSesionLiceoDesdeBD();
 });
