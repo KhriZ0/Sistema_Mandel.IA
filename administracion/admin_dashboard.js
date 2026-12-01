@@ -1026,7 +1026,7 @@ function inicializarModuloDocentes(contenedor) {
 
             feedback.hidden = false;
             if (respuesta && respuesta.ok) {
-                feedback.textContent = respuesta.mensaje || 'Docente guardado en la base de datos.';
+                feedback.textContent = respuesta.mensaje || `Docente guardado. Usuario y clave: ${digitos}.`;
                 configurarFormularioDocente(false);
                 await cargarDocentesDesdeBD();
             } else {
@@ -1906,7 +1906,7 @@ function seleccionarModulo(modulo, boton, subvista = '') {
             },
             Docentes: {
                 subtitulo: 'Nómina, cargos y estado del personal docente',
-                descripcion: 'Consulta docentes desde la base de datos, registra o edita sus datos (V- / E-) y genera automáticamente su usuario en el sistema.',
+                descripcion: 'Consulta docentes desde la base de datos, registra o edita sus datos (V- / E-) y crea su usuario con la cédula sin prefijo y clave igual a la cédula.',
                 icono: '../img/img_profesor.png',
                 marcaClase: 'grade-module-mark'
             },

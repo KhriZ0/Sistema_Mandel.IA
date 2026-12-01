@@ -84,3 +84,4 @@ if __name__ == "__main__":
             eel.start("login/login.html", mode="edge", **opciones_app)
         except EnvironmentError:
             eel.start("login/login.html", mode="default", size=(1280, 800), shutdown_delay=3.0)
+            

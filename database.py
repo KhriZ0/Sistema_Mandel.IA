@@ -1,8 +1,6 @@
 import hashlib
 import os
 from pathlib import Path
-import re
-import unicodedata
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
@@ -51,13 +49,6 @@ def _hash_password(password: str) -> str:
     return hashlib.sha256(str(password or "").encode("utf-8")).hexdigest()
 
 
-def _resolver_nombre_visible(fila: dict) -> str:
-    completo = str(fila.get("nombre_completo") or "").strip()
-    if completo:
-        return completo
-    return str(fila.get("nombre_usuario") or "").strip()
-
-
 def _limpiar_telefono_ve(valor: str) -> str | None:
     digitos = "".join(ch for ch in str(valor or "") if ch.isdigit())[:11]
     return digitos if digitos else None
@@ -102,70 +93,74 @@ def _inferir_nivel_docente(asignatura_impartida: str, cargo: str) -> str:
     return "Liceo"
 
 
-def _es_docente_integral_para_usuario(cursor, fila_usuario: dict, nombre_visible: str) -> bool:
-    password_hash = str(fila_usuario.get("contrasena") or "").strip()
-    limpio = str(nombre_visible or "").strip().lower()
-
-    try:
-        cursor.execute(
-            """
-            SELECT cedula, nombre, apellido, asignatura_impartida, cargo
-            FROM public.empleados;
-            """
-        )
-        empleados = cursor.fetchall()
-        for emp in empleados:
-            ced = str(emp.get("cedula") or "").strip().upper()
-            dig = _solo_digitos_cedula(ced)
-            nom_ap = f"{emp.get('nombre') or ''} {emp.get('apellido') or ''}".strip().lower()
-            ap_nom = f"{emp.get('apellido') or ''}, {emp.get('nombre') or ''}".strip().lower()
-
-            coincide_clave = bool(password_hash) and (
-                (dig and _hash_password(dig) == password_hash)
-                or (ced and _hash_password(ced) == password_hash)
-            )
-            coincide_nombre = bool(limpio) and (limpio == nom_ap or limpio == ap_nom)
-
-            if coincide_clave or coincide_nombre:
-                return _inferir_nivel_docente(emp.get("asignatura_impartida"), emp.get("cargo")) == "Ambos"
-    except Exception:
+def _password_valida(password_ingresada: str, password_bd: str) -> bool:
+    raw = str(password_ingresada or "")
+    bd = str(password_bd or "")
+    if not raw or not bd:
         return False
-
+    if raw == bd or _hash_password(raw) == bd:
+        return True
+    digitos = _solo_digitos_cedula(raw)
+    if digitos and _hash_password(digitos) == bd:
+        return True
     return False
 
 
-def _slug_minusculas(texto: str) -> str:
-    sin_acentos = unicodedata.normalize("NFD", str(texto or ""))
-    sin_acentos = "".join(ch for ch in sin_acentos if unicodedata.category(ch) != "Mn")
-    return re.sub(r"[^a-z0-9]", "", sin_acentos.lower())
-
-
-def _generar_usuario_docente(cursor, nombre: str, fecha_nacimiento: str) -> str:
-    primer_nombre = str(nombre or "").strip().split()[0] if str(nombre or "").strip() else "docente"
-    base_usuario = _slug_minusculas(primer_nombre) or "docente"
-    match_anio = re.match(r"^(\d{4})-", str(fecha_nacimiento or "").strip())
-    dos_digitos_anio = match_anio.group(1)[-2:] if match_anio else "00"
-    candidato = f"{base_usuario}{dos_digitos_anio}"[:50]
-
-    cursor.execute(
-        "SELECT 1 FROM public.usuarios WHERE LOWER(nombre_usuario) = LOWER(%s) LIMIT 1;",
-        (candidato,),
-    )
-    if not cursor.fetchone():
-        return candidato
-
-    contador = 1
-    while True:
-        sufijo = str(contador)
-        pref = candidato[: max(1, 50 - len(sufijo))]
-        propuesto = f"{pref}{sufijo}"
+def _buscar_empleado_por_cedula(cursor, cedula_o_usuario: str, contrasena_hash: str = "") -> dict | None:
+    digitos = _solo_digitos_cedula(cedula_o_usuario)
+    if digitos:
         cursor.execute(
-            "SELECT 1 FROM public.usuarios WHERE LOWER(nombre_usuario) = LOWER(%s) LIMIT 1;",
-            (propuesto,),
+            """
+            SELECT cedula, nombre, apellido, cargo, estado_laboral, asignatura_impartida
+            FROM public.empleados
+            WHERE REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
+            LIMIT 1;
+            """,
+            (digitos,),
         )
-        if not cursor.fetchone():
-            return propuesto
-        contador += 1
+        empleado = cursor.fetchone()
+        if empleado:
+            return empleado
+
+    if contrasena_hash:
+        cursor.execute(
+            """
+            SELECT cedula, nombre, apellido, cargo, estado_laboral, asignatura_impartida
+            FROM public.empleados;
+            """
+        )
+        for emp in cursor.fetchall():
+            ced = str(emp.get("cedula") or "").strip().upper()
+            dig_emp = _solo_digitos_cedula(ced)
+            if (dig_emp and _hash_password(dig_emp) == contrasena_hash) or (
+                ced and _hash_password(ced) == contrasena_hash
+            ):
+                return emp
+
+    return None
+
+
+def _resolver_nombre_empleado_o_usuario(empleado: dict | None, fila_usuario: dict) -> str:
+    if empleado:
+        nombre_ap = f"{empleado.get('nombre') or ''} {empleado.get('apellido') or ''}".strip()
+        if nombre_ap:
+            return nombre_ap
+    return str(fila_usuario.get("nombre_usuario") or "").strip()
+
+
+def _es_docente_integral_para_usuario(cursor, fila_usuario: dict, empleado: dict | None) -> bool:
+    if empleado:
+        return _inferir_nivel_docente(empleado.get("asignatura_impartida"), empleado.get("cargo")) == "Ambos"
+
+    password_hash = str(fila_usuario.get("contrasena") or "").strip()
+    usuario_str = str(fila_usuario.get("nombre_usuario") or "").strip().lower()
+    emp_encontrado = _buscar_empleado_por_cedula(cursor, usuario_str, password_hash)
+    if emp_encontrado:
+        return _inferir_nivel_docente(
+            emp_encontrado.get("asignatura_impartida"),
+            emp_encontrado.get("cargo"),
+        ) == "Ambos"
+    return False
 
 
 def _nivel_usuario_desde_docente(nivel: str) -> str:
@@ -182,20 +177,33 @@ def _crear_o_actualizar_usuario_docente(
     fecha_nacimiento: str,
     cedula: str,
     nivel: str,
+    cedula_anterior: str = "",
 ) -> tuple[str, str]:
     nivel_usuario = _nivel_usuario_desde_docente(nivel)
-    nombre_completo = f"{nombre} {apellido}".strip()[:120]
-    clave_numerica = _solo_digitos_cedula(cedula) or cedula.strip()
-    password_hash = _hash_password(clave_numerica)
-    hash_con_prefijo = _hash_password(cedula.strip()) if cedula.strip() != clave_numerica else ""
+    usuario_cedula = _solo_digitos_cedula(cedula) or cedula.strip()
+    clave_cedula = usuario_cedula
+    password_hash = _hash_password(clave_cedula)
+
+    digitos_anteriores = _solo_digitos_cedula(cedula_anterior) if cedula_anterior else ""
+    candidatos_usuario = [usuario_cedula]
+    if digitos_anteriores and digitos_anteriores not in candidatos_usuario:
+        candidatos_usuario.append(digitos_anteriores)
 
     existente = None
-    if hash_con_prefijo:
+    for cand in candidatos_usuario:
         cursor.execute(
-            "SELECT id_usuario, nombre_usuario FROM public.usuarios WHERE contrasena = %s LIMIT 1;",
-            (hash_con_prefijo,),
+            """
+            SELECT id_usuario, nombre_usuario
+            FROM public.usuarios
+            WHERE REGEXP_REPLACE(COALESCE(nombre_usuario, ''), '\\D', '', 'g') = %s
+               OR LOWER(nombre_usuario) = LOWER(%s)
+            LIMIT 1;
+            """,
+            (cand, cand),
         )
         existente = cursor.fetchone()
+        if existente:
+            break
 
     if not existente:
         cursor.execute(
@@ -205,66 +213,31 @@ def _crear_o_actualizar_usuario_docente(
         existente = cursor.fetchone()
 
     if existente:
-        try:
-            cursor.execute(
-                """
-                UPDATE public.usuarios
-                SET nombre_completo = %s,
-                    contrasena = %s,
-                    nivel = %s,
-                    estado = 'ACTIVO'
-                WHERE id_usuario = %s;
-                """,
-                (nombre_completo, password_hash, nivel_usuario, existente["id_usuario"]),
-            )
-        except Exception:
-            cursor.execute(
-                """
-                UPDATE public.usuarios
-                SET contrasena = %s,
-                    nivel = %s,
-                    estado = 'ACTIVO'
-                WHERE id_usuario = %s;
-                """,
-                (password_hash, nivel_usuario, existente["id_usuario"]),
-            )
-        return str(existente["nombre_usuario"]), clave_numerica
+        cursor.execute(
+            """
+            UPDATE public.usuarios
+            SET nombre_usuario = %s,
+                contrasena = %s,
+                nivel = %s,
+                estado = 'ACTIVO'
+            WHERE id_usuario = %s;
+            """,
+            (usuario_cedula, password_hash, nivel_usuario, existente["id_usuario"]),
+        )
+        return usuario_cedula, clave_cedula
 
-    usuario_generado = _generar_usuario_docente(cursor, nombre, fecha_nacimiento)
-    try:
-        cursor.execute(
-            """
-            INSERT INTO public.usuarios (nombre_usuario, nombre_completo, contrasena, nivel, estado)
-            VALUES (%s, %s, %s, %s, 'ACTIVO');
-            """,
-            (usuario_generado, nombre_completo, password_hash, nivel_usuario),
-        )
-    except Exception:
-        cursor.execute(
-            """
-            INSERT INTO public.usuarios (nombre_usuario, contrasena, nivel, estado)
-            VALUES (%s, %s, %s, 'ACTIVO');
-            """,
-            (usuario_generado, password_hash, nivel_usuario),
-        )
-    return usuario_generado, clave_numerica
+    cursor.execute(
+        """
+        INSERT INTO public.usuarios (nombre_usuario, contrasena, nivel, estado)
+        VALUES (%s, %s, %s, 'ACTIVO');
+        """,
+        (usuario_cedula, password_hash, nivel_usuario),
+    )
+    return usuario_cedula, clave_cedula
 
 
 def get_connection():
     return psycopg2.connect(DATABASE_URL)
-
-
-def _password_valida(password_ingresada: str, password_bd: str) -> bool:
-    raw = str(password_ingresada or "")
-    bd = str(password_bd or "")
-    if not raw or not bd:
-        return False
-    if raw == bd or _hash_password(raw) == bd:
-        return True
-    digitos = _solo_digitos_cedula(raw)
-    if digitos and _hash_password(digitos) == bd:
-        return True
-    return False
 
 
 def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
@@ -284,7 +257,7 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
     try:
         cursor.execute(
             """
-            SELECT id_usuario, nombre_usuario, nombre_completo, contrasena, nivel, estado
+            SELECT id_usuario, nombre_usuario, contrasena, nivel, estado
             FROM public.usuarios
             WHERE LOWER(nombre_usuario) = LOWER(%s)
             LIMIT 1;
@@ -301,13 +274,28 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
         if not _password_valida(password, fila.get("contrasena")):
             return {"ok": False, "mensaje": "Usuario o contraseña incorrectos."}
 
+        candidato_cedula = usuario_limpio if _solo_digitos_cedula(usuario_limpio) else password
+        empleado = _buscar_empleado_por_cedula(
+            cursor,
+            candidato_cedula,
+            str(fila.get("contrasena") or "").strip(),
+        )
+        if not empleado:
+            return {
+                "ok": False,
+                "mensaje": "Inconsistencia de datos: el usuario no tiene un empleado asociado por cédula.",
+            }
+
+        estado_lab = str(empleado.get("estado_laboral") or "ACTIVO").strip().upper()
+        if estado_lab in ("INACTIVO", "DESHABILITADO"):
+            return {"ok": False, "mensaje": "El empleado asociado a este usuario está inactivo."}
+
         nivel_bd = str(fila.get("nivel") or "").strip()
         rol_esperado = ROL_POR_NIVEL.get(nivel_bd)
         if not rol_esperado:
             return {"ok": False, "mensaje": "El nivel del usuario no es válido."}
 
-        nombre_visible = _resolver_nombre_visible(fila)
-        es_integral = _es_docente_integral_para_usuario(cursor, fila, nombre_visible)
+        es_integral = _es_docente_integral_para_usuario(cursor, fila, empleado)
 
         permite_rol = rol_solicitado == rol_esperado or (
             es_integral
@@ -320,6 +308,8 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
                 "ok": False,
                 "mensaje": "El perfil seleccionado no corresponde al nivel de este usuario.",
             }
+
+        nombre_visible = _resolver_nombre_empleado_o_usuario(empleado, fila)
     finally:
         cursor.close()
         conn.close()
@@ -349,28 +339,57 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
     try:
         cursor.execute(
             """
-            SELECT id_usuario, nombre_usuario, nombre_completo, contrasena, nivel, estado
+            SELECT id_usuario, nombre_usuario, contrasena, nivel, estado
             FROM public.usuarios
             WHERE LOWER(nombre_usuario) = LOWER(%s)
-               OR LOWER(nombre_completo) = LOWER(%s)
             LIMIT 1;
             """,
-            (usuario_limpio, usuario_limpio),
+            (usuario_limpio,),
         )
         fila = cursor.fetchone()
+        if not fila:
+            cursor.execute(
+                """
+                SELECT u.id_usuario, u.nombre_usuario, u.contrasena, u.nivel, u.estado
+                FROM public.usuarios u
+                JOIN public.empleados e
+                  ON REGEXP_REPLACE(COALESCE(e.cedula, ''), '\\D', '', 'g') =
+                     REGEXP_REPLACE(COALESCE(u.nombre_usuario, ''), '\\D', '', 'g')
+                WHERE LOWER(TRIM(COALESCE(e.nombre, '') || ' ' || COALESCE(e.apellido, ''))) = LOWER(%s)
+                   OR LOWER(TRIM(COALESCE(e.apellido, '') || ', ' || COALESCE(e.nombre, ''))) = LOWER(%s)
+                LIMIT 1;
+                """,
+                (usuario_limpio, usuario_limpio),
+            )
+            fila = cursor.fetchone()
+
         if not fila:
             return {"ok": False, "mensaje": "El usuario no existe en la base de datos."}
 
         if str(fila.get("estado") or "").strip().upper() != "ACTIVO":
             return {"ok": False, "mensaje": "El usuario está inactivo."}
 
+        empleado = _buscar_empleado_por_cedula(
+            cursor,
+            str(fila.get("nombre_usuario") or usuario_limpio),
+            str(fila.get("contrasena") or "").strip(),
+        )
+        if not empleado:
+            return {
+                "ok": False,
+                "mensaje": "Inconsistencia de datos: el usuario no tiene un empleado asociado por cédula.",
+            }
+
+        estado_lab = str(empleado.get("estado_laboral") or "ACTIVO").strip().upper()
+        if estado_lab in ("INACTIVO", "DESHABILITADO"):
+            return {"ok": False, "mensaje": "El empleado asociado está inactivo."}
+
         nivel_bd = str(fila.get("nivel") or "").strip()
         rol_esperado = ROL_POR_NIVEL.get(nivel_bd)
         if not rol_esperado:
             return {"ok": False, "mensaje": "Nivel de usuario no válido."}
 
-        nombre_visible = _resolver_nombre_visible(fila)
-        es_integral = _es_docente_integral_para_usuario(cursor, fila, nombre_visible)
+        es_integral = _es_docente_integral_para_usuario(cursor, fila, empleado)
 
         if rol_limpio in ETIQUETAS_POR_PERFIL and (
             rol_limpio == rol_esperado
@@ -383,6 +402,8 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
             rol_efectivo = rol_limpio
         else:
             rol_efectivo = rol_esperado
+
+        nombre_visible = _resolver_nombre_empleado_o_usuario(empleado, fila)
     finally:
         cursor.close()
         conn.close()
@@ -916,6 +937,7 @@ def actualizar_docente_bd(cedula_original: str, datos: dict) -> dict:
             fecha_nacimiento=fecha_nacimiento,
             cedula=cedula_nueva,
             nivel=nivel,
+            cedula_anterior=cedula_vieja,
         )
         conn.commit()
     except Exception as exc:
