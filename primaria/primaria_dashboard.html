@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>C.E.E. Nelson Mandela - Educación Básica (Primaria)</title>
+    <link rel="icon" type="image/x-icon" href="../img/favicon_sistema.ico">
+    <link rel="stylesheet" href="../style.css">
+    <link rel="stylesheet" href="primaria.css">
+</head>
+<body>
+    <!-- Encabezado Principal Unificado -->
+    <header class="top-header">
+        <img src="../img/img_miranda.png" class="header-bg" alt="Fondo Miranda">
+
+        <div class="header-left-group">
+            <div class="logo-container">
+                <img src="../img/logo_mandela.png" alt="Nelson Mandela" class="logo-mandela">
+                <div class="logo-text">
+                    <h2>C.E.E. Nelson Mandela</h2>
+                    <p>Sistema Integral de Gestión Educativa</p>
+                </div>
+            </div>
+
+            <div class="header-divider"></div>
+
+            <div class="quote-container">
+                <p>"Una buena cabeza y un buen corazón son siempre una combinación formidable"<br>— Nelson Mandela.</p>
+            </div>
+        </div>
+
+        <!-- Perfil del Docente -->
+        <div class="user-profile">
+            <div class="user-text">
+                <p><strong data-session-user>Docente</strong><br><span data-session-role>Docente • Primaria</span></p>
+            </div>
+            <img src="../img/img_usuario.png" alt="Usuario" class="img-usuario">
+            <a class="logout-link" href="../login/logout.html">Cerrar sesión</a>
+        </div>
+    </header>
+
+    <!-- Contenedor Principal de 2 Columnas -->
+    <div class="main-layout">
+
+        <!-- Columna Izquierda: Membrete + Menú acotado al rol Docente -->
+        <nav class="sidebar-left" id="actions-nav">
+
+            <!-- Membrete de Gestión de Primaria -->
+            <div class="sidebar-membrete">
+                <div class="membrete-icon-box">
+                    <svg viewBox="0 0 24 24"><path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3L1 9l11 6 9-4.91V17h2V9L12 3z"/></svg>
+                </div>
+                <div class="membrete-info">
+                    <span class="membrete-badge">EDUCACIÓN BÁSICA</span>
+                    <strong class="membrete-title">Gestión de Primaria</strong>
+                    <span class="membrete-desc">Panel Docente</span>
+                </div>
+            </div>
+
+            <button type="button" class="nav-btn active" data-action="home">
+                <img src="../img/img_inicio.png" class="nav-icon" alt="Inicio"> Inicio
+            </button>
+            <button type="button" class="nav-btn" data-module="Boletín Descriptivo">
+                <img src="../img/img_notas.png" class="nav-icon" alt="Boletín"> Boletín Descriptivo
+            </button>
+            <button type="button" class="nav-btn" data-module="Ver Horarios">
+                <img src="../img/img_horario.png" class="nav-icon" alt="Horarios"> Ver Horario
+            </button>
+            <button type="button" class="nav-btn" data-module="Secciones">
+                <img src="../img/img_estudiante.png" class="nav-icon" alt="Secciones"> Secciones
+            </button>
+        </nav>
+
+        <!-- Columna Central Expandida: Área dinámica de Primaria -->
+        <main class="content-center" id="main-content">
+            <div class="welcome-banner course-module-banner home-module-banner">
+                <div>
+                    <h1>¡Bienvenido(a), <span data-session-user>Docente</span>!</h1>
+                    <h2>Gestión de Educación Básica (1ro a 6to Grado)</h2>
+                    <p class="course-module-description">Consulta tus secciones asignadas, registra boletines descriptivos y revisa el horario del aula.</p>
+                </div>
+                <span class="course-catalog-mark home-module-mark" aria-hidden="true">
+                    <img src="../img/img_inicio.png" alt="">
+                </span>
+            </div>
+
+            <div class="widgets-row">
+                <section class="widget academic-period-card academic-period-card--centered" aria-labelledby="academic-period-title" data-period-status="in-progress">
+                    <div class="academic-period-main">
+                        <span class="academic-period-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+                                <path d="M16 3v4M8 3v4M3 11h18"></path>
+                            </svg>
+                        </span>
+                        <div class="academic-period-content">
+                            <h3 id="academic-period-title">Período académico actual</h3>
+                            <p class="academic-period-year" data-academic-period-year>2026 - 2027</p>
+                        </div>
+                        <span class="academic-period-status" role="status" aria-live="polite">
+                            <span class="academic-period-status-dot" aria-hidden="true"></span>
+                            <span data-period-status-label>En curso</span>
+                        </span>
+                    </div>
+
+                    <div class="academic-period-meta">
+                        <div class="academic-period-meta-item">
+                            <span>Lapso / Momento en curso</span>
+                            <strong data-academic-term>I Lapso</strong>
+                        </div>
+                        <div class="academic-period-meta-item">
+                            <span>Código DEA del plantel</span>
+                            <strong>OD05361512</strong>
+                        </div>
+                    </div>
+                </section>
+                <div class="widget actions">
+                    <h3>Accesos directos</h3>
+                    <div class="action-buttons action-buttons--shortcuts primaria-shortcuts-grid">
+                        <button type="button" class="shortcut-button shortcut-button--grades" data-module="Boletín Descriptivo">
+                            <span class="shortcut-icon" aria-hidden="true">
+                                <img src="../img/img_notas.png" alt="">
+                            </span>
+                            <span>Boletín Descriptivo</span>
+                        </button>
+                        <button type="button" class="shortcut-button shortcut-button--schedule" data-module="Ver Horarios">
+                            <span class="shortcut-icon" aria-hidden="true">
+                                <img src="../img/img_horario.png" alt="">
+                            </span>
+                            <span>Ver Horario</span>
+                        </button>
+                        <button type="button" class="shortcut-button shortcut-button--courses" data-module="Secciones">
+                            <span class="shortcut-icon" aria-hidden="true">
+                                <img src="../img/img_estudiante.png" alt="">
+                            </span>
+                            <span>Secciones</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resumen del docente -->
+            <div class="charts-row home-charts-row">
+                <div class="chart-box assigned-courses-box">
+                    <div class="assigned-courses-heading">
+                        <div>
+                            <h3>Secciones de Aula Asignadas</h3>
+                            <p id="assigned-courses-summary" aria-live="polite"></p>
+                        </div>
+                        <span class="assigned-courses-count" id="assigned-courses-count"></span>
+                    </div>
+                    <div class="assigned-courses-list" id="assigned-courses-list" role="list"></div>
+                </div>
+                <section class="chart-box schedule-box" aria-labelledby="schedule-title">
+                    <div class="schedule-heading">
+                        <div>
+                            <h3 id="schedule-title">Horario Semanal</h3>
+                            <p>Grado, sección, Maestro Guía, aula y bloque de actividad.</p>
+                        </div>
+                    </div>
+                    <div class="schedule-week" id="demo-schedule" aria-label="Horario semanal de Primaria"></div>
+                </section>
+            </div>
+        </main>
+
+    </div>
+
+    <!-- BOTÓN FLOTANTE INFERIOR MANDEL.IA -->
+    <div class="ai-fab-wrapper">
+        <div class="ai-fab-tooltip">
+            <span>Consultar a MandellA</span>
+        </div>
+        <button type="button" class="ai-fab-btn" data-chat-toggle aria-label="Abrir Asistente MandellA">
+            <span class="ai-fab-badge">IA</span>
+            <img src="../img/logo_mandelia.png" alt="MandellA">
+        </button>
+    </div>
+
+    <!-- FONDO OSCURO AL ABRIR EL CHAT -->
+    <div class="chat-backdrop" id="chat-backdrop" data-chat-toggle></div>
+
+    <!-- CAJÓN LATERAL DESPLEGABLE DEL CHAT MANDEL.IA -->
+    <aside class="ai-chat-drawer" id="ai-chat-drawer">
+        <div class="chat-drawer-header">
+            <div class="chat-header-brand">
+                <img src="../img/logo_mandelia.png" alt="Logo MandellA" class="chat-header-logo">
+                <div class="chat-header-title">
+                    <h3>MandellA</h3>
+                    <span><i class="online-indicator"></i> Motor Local Offline • Listo</span>
+                </div>
+            </div>
+            <button type="button" class="chat-close-btn" data-chat-toggle title="Cerrar chat">✕</button>
+        </div>
+
+        <div class="chat-messages" id="chat-messages">
+            <div class="msg-bubble msg-ai">
+                <strong>MandellA</strong>
+                ¡Hola, <span data-session-user>Docente</span>! Estoy activo en modo local sin internet. Puedo ayudarte a consultar secciones de Educación Básica, estados de avance o redactar observaciones descriptivas. ¿Qué necesitas?
+            </div>
+        </div>
+
+        <div class="chat-suggestions">
+            <button type="button" class="suggestion-chip" data-suggestion="Resumen de secciones">Resumen de secciones</button>
+            <button type="button" class="suggestion-chip" data-suggestion="Alumnos en refuerzo pedagógico">Alumnos en refuerzo</button>
+            <button type="button" class="suggestion-chip" data-suggestion="Redactar observación">Redactar observación</button>
+        </div>
+
+        <form class="chat-input-area" id="chat-form">
+            <input type="text" id="chat-input" placeholder="Pregúntale algo a MandellA..." autocomplete="off">
+            <button type="submit" class="chat-send-btn" title="Enviar mensaje">➤</button>
+        </form>
+    </aside>
+
+    <!-- Lógica acoplada de Primaria -->
+    <script src="/eel.js"></script>
+    <script src="primaria_dashboard.js"></script>
+</body>
+</html>
