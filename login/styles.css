@@ -259,7 +259,7 @@ body::before {
 .form-panel {
   flex: 0 0 43%;
   min-width: 0;
-  padding: 28px 36px 68px;
+  padding: 28px 36px 96px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -458,7 +458,7 @@ body::before {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 12px 0 8px;
+  margin: 26px 0 18px;
 }
 
 .form-divider span {
@@ -484,6 +484,8 @@ body::before {
   display: flex;
   flex-direction: column;
   align-items: center;
+  margin-top: auto;
+  padding-top: 8px;
   position: relative;
   z-index: 2;
 }

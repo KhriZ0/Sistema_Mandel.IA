@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 import eel
 from database import (
     validar_credenciales,
@@ -63,6 +64,9 @@ def actualizar_docente(cedula_original: str, datos: dict) -> dict:
 
 
 if __name__ == "__main__":
+    if PERFIL_APP.exists():
+        shutil.rmtree(PERFIL_APP, ignore_errors=True)
+
     opciones_app = {
         "size": (1280, 800),
         "shutdown_delay": 3.0,
@@ -84,4 +88,3 @@ if __name__ == "__main__":
             eel.start("login/login.html", mode="edge", **opciones_app)
         except EnvironmentError:
             eel.start("login/login.html", mode="default", size=(1280, 800), shutdown_delay=3.0)
-            

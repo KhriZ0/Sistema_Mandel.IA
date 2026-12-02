@@ -13,7 +13,7 @@ async function iniciarSesion(event) {
 
   const usuario = formulario.elements.usuario.value.trim();
   const password = formulario.elements.password.value;
-  const rol = formulario.elements.rol.value;
+  const rol = '';
 
   formulario.classList.add('is-submitting');
   formulario.setAttribute('aria-busy', 'true');
@@ -51,7 +51,7 @@ async function iniciarSesion(event) {
 
     sessionStorage.setItem('mandel.usuario', resultado.usuario);
     sessionStorage.setItem('mandel.rol', resultado.rol);
-    sessionStorage.setItem('mandel.cargo', resultado.cargo || 'Administración');
+    sessionStorage.setItem('mandel.cargo', resultado.cargo || '');
     sessionStorage.setItem('mandel.integral', resultado.es_integral ? '1' : '0');
 
     formulario.elements.usuario.value = '';

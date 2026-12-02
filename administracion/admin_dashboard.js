@@ -329,6 +329,57 @@ function aplicarCapitalizacionEnInput(inputEl) {
     }
 }
 
+function formatearCedulaConPrefijo(cedulaStr, prefijoPorDefecto = 'V') {
+    const limpio = String(cedulaStr || '').trim().toUpperCase();
+    const prefijo = limpio.startsWith('E') ? 'E' : (limpio.startsWith('V') ? 'V' : prefijoPorDefecto);
+    const digitos = limpio.replace(/\D/g, '').slice(0, 9);
+    return digitos ? `${prefijo}-${digitos}` : '';
+}
+
+function primerNombreYApellidoJS(nombre, apellido, cedula = '') {
+    const partesNombre = capitalizarPalabras(nombre).texto.trim().split(/\s+/).filter(Boolean);
+    const partesApellido = capitalizarPalabras(apellido).texto.trim().split(/\s+/).filter(Boolean);
+    const primerNombre = partesNombre[0] || '';
+    const primerApellido = partesApellido[0] || '';
+    const nombreCorto = [primerNombre, primerApellido].filter(Boolean).join(' ');
+    const cedulaFormateada = formatearCedulaConPrefijo(cedula);
+
+    if (nombreCorto && cedulaFormateada) {
+        return `${nombreCorto}, ${cedulaFormateada}`;
+    }
+    return nombreCorto || cedulaFormateada;
+}
+
+function limpiarCamposDeBloque(bloqueEl) {
+    if (!bloqueEl) return;
+    bloqueEl.querySelectorAll('input, select, textarea').forEach(campo => {
+        if (campo.disabled && campo.name === 'cargo') return;
+        if (campo.tagName === 'SELECT') {
+            if (campo.name === 'prefijo_cedula_estudiante' || campo.name === 'prefijo_cedula_representante' || campo.name === 'prefijo_cedula') {
+                campo.value = 'V';
+            } else if (campo.name === 'sexo') {
+                campo.value = campo.querySelector('option[value="No especificado"]') ? 'No especificado' : 'Masculino';
+            } else if (campo.name === 'etapa_curso') {
+                campo.value = '1er';
+            } else if (campo.name === 'tipo_cursado') {
+                campo.value = 'grado';
+            } else if (campo.name === 'estado_estudiante' || campo.name === 'estado_laboral') {
+                campo.value = 'ACTIVO';
+            } else if (campo.name === 'parentesco_representante') {
+                campo.value = 'Madre / Padre';
+            } else if (campo.name === 'grado_academico') {
+                campo.value = 'Licenciado';
+            } else if (campo.name === 'nivel') {
+                campo.value = 'Liceo';
+            } else if (campo.options.length > 0) {
+                campo.selectedIndex = 0;
+            }
+        } else {
+            campo.value = '';
+        }
+    });
+}
+
 function calcularEdadDesdeFecha(fechaStr) {
     if (!fechaStr) return null;
     const partes = String(fechaStr).split('-');
@@ -380,6 +431,7 @@ function deshabilitarAutocompletadoEnContenedor(contenedor) {
 // ================= MÓDULO ESTUDIANTES (ADMINISTRACIÓN) =================
 function inicializarModuloEstudiantes(contenedor, subvista = '') {
     const botonesModo = Array.from(contenedor.querySelectorAll('.students-mode-btn'));
+    const btnPestanaInscribir = contenedor.querySelector('[data-student-mode="inscribir"]');
     const vistaConsulta = contenedor.querySelector('#students-consult-view');
     const vistaInscripcion = contenedor.querySelector('#students-enroll-view');
 
@@ -393,21 +445,33 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     const tbodyTabla = contenedor.querySelector('#students-admin-tbody');
     const contadorResultados = contenedor.querySelector('#students-admin-count');
     const tituloFormulario = contenedor.querySelector('#student-enrollment-title');
+    const btnCancelarFormulario = contenedor.querySelector('#btn-cancel-student-form');
     const btnGuardarEstudiante = contenedor.querySelector('#btn-submit-student-form');
     const formInscripcion = contenedor.querySelector('#student-enrollment-form');
     const mensajeInscripcion = contenedor.querySelector('#student-enrollment-feedback');
 
+    const selPrefijoEst = formInscripcion ? formInscripcion.querySelector('[name="prefijo_cedula_estudiante"]') : null;
+    const inpCedulaDigitosEst = formInscripcion ? formInscripcion.querySelector('[name="cedula_digitos_estudiante"]') : null;
     const inpNombreEst = formInscripcion ? formInscripcion.querySelector('[name="nombre"]') : null;
     const inpApellidoEst = formInscripcion ? formInscripcion.querySelector('[name="apellido"]') : null;
     const inpDireccionEst = formInscripcion ? formInscripcion.querySelector('[name="direccion"]') : null;
     const selEtapaCurso = formInscripcion ? formInscripcion.querySelector('[name="etapa_curso"]') : null;
     const selTipoCursado = formInscripcion ? formInscripcion.querySelector('[name="tipo_cursado"]') : null;
     const selCodigoGrupo = formInscripcion ? formInscripcion.querySelector('[name="codigo_grupo"]') : null;
-    const textoCupoSeccion = contenedor.querySelector('#student-section-capacity-hint');
     const inpTelEstudiante = formInscripcion ? formInscripcion.querySelector('[name="telefono_estudiante"]') : null;
+
+    const inpCondicionSalud = formInscripcion ? formInscripcion.querySelector('[name="condicion_salud"]') : null;
+    const inpApoyoPedagogico = formInscripcion ? formInscripcion.querySelector('[name="apoyo_pedagogico"]') : null;
+    const inpObsBiopsicosocial = formInscripcion ? formInscripcion.querySelector('[name="observacion_biopsicosocial"]') : null;
+
+    const selPrefijoRep = formInscripcion ? formInscripcion.querySelector('[name="prefijo_cedula_representante"]') : null;
+    const inpCedulaDigitosRep = formInscripcion ? formInscripcion.querySelector('[name="cedula_digitos_representante"]') : null;
+    const inpNombreRep = formInscripcion ? formInscripcion.querySelector('[name="nombre_representante"]') : null;
+    const selParentescoRep = formInscripcion ? formInscripcion.querySelector('[name="parentesco_representante"]') : null;
     const inpTelRepresentante = formInscripcion ? formInscripcion.querySelector('[name="telefono_representante"]') : null;
 
-    let cedulaEditando = null;
+    let cedulaOriginalBD = null;
+    let modoEdicionActivo = false;
     let errorCargaBD = '';
 
     function construirGradoCursando() {
@@ -415,22 +479,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         const tipo = (selTipoCursado?.value || '').trim();
         if (!etapa || !tipo) return '';
         return `${etapa} ${tipo}`;
-    }
-
-    function actualizarConteoSeccionA() {
-        if (!textoCupoSeccion) return;
-        const gradoObjetivo = normalizarBusquedaAdmin(construirGradoCursando());
-        const grupoObjetivo = normalizarBusquedaAdmin(selCodigoGrupo?.value || 'A');
-
-        const inscritos = estudiantesBD.filter(est => {
-            if (cedulaEditando && est.cedula === cedulaEditando) return false;
-            const estGrupo = normalizarBusquedaAdmin(est.codigo_grupo || 'A');
-            if (estGrupo !== grupoObjetivo) return false;
-            if (!gradoObjetivo) return true;
-            return normalizarBusquedaAdmin(est.grado_cursando) === gradoObjetivo;
-        }).length;
-
-        textoCupoSeccion.textContent = `Sección ${selCodigoGrupo?.value || 'A'} (${inscritos} / ${CUPO_REFERENCIA_SECCION} inscritos)`;
     }
 
     function poblarOpcionesGrupo(inscritosEnA) {
@@ -454,20 +502,30 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     function configurarModoFormulario(modoEdicion, estudiante = null) {
         if (!formInscripcion) return;
         if (modoEdicion && estudiante) {
-            cedulaEditando = estudiante.cedula;
+            modoEdicionActivo = true;
+            cedulaOriginalBD = String(estudiante.cedula || '').trim().toUpperCase();
+            const cedulaMostrada = formatearCedulaConPrefijo(estudiante.cedula);
+            const etiquetaPersona = primerNombreYApellidoJS(estudiante.nombre, estudiante.apellido, cedulaMostrada);
+            if (btnPestanaInscribir) {
+                btnPestanaInscribir.textContent = 'Actualizar Estudiante';
+            }
             if (tituloFormulario) {
-                tituloFormulario.textContent = `Editar Datos del Estudiante (${estudiante.cedula})`;
+                tituloFormulario.textContent = `Actualizar datos del estudiante: ${etiquetaPersona}`;
             }
             if (btnGuardarEstudiante) {
-                btnGuardarEstudiante.textContent = 'Guardar cambios en base de datos';
+                btnGuardarEstudiante.textContent = 'Actualizar estudiante';
             }
-            formInscripcion.querySelector('[name="cedula"]').value = estudiante.cedula || '';
-            inpNombreEst.value = estudiante.nombre || '';
-            inpApellidoEst.value = estudiante.apellido || '';
+
+            const cedEst = separarCedulaNacionalidad(estudiante.cedula, '');
+            if (selPrefijoEst) selPrefijoEst.value = cedEst.prefijo;
+            if (inpCedulaDigitosEst) inpCedulaDigitosEst.value = cedEst.digitos;
+
+            inpNombreEst.value = capitalizarPalabras(estudiante.nombre || '').texto;
+            inpApellidoEst.value = capitalizarPalabras(estudiante.apellido || '').texto;
             formInscripcion.querySelector('[name="fecha_nacimiento"]').value = estudiante.fecha_nacimiento || '';
             formInscripcion.querySelector('[name="sexo"]').value = estudiante.sexo || 'Masculino';
             inpTelEstudiante.value = estudiante.telefono_estudiante || '';
-            inpDireccionEst.value = estudiante.direccion || '';
+            inpDireccionEst.value = capitalizarPalabras(estudiante.direccion || '').texto;
 
             const parsed = parsearGradoCursando(estudiante.grado_cursando);
             if (selEtapaCurso) selEtapaCurso.value = parsed.etapa;
@@ -475,20 +533,35 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             if (selCodigoGrupo) selCodigoGrupo.value = (estudiante.codigo_grupo || 'A').toUpperCase();
 
             formInscripcion.querySelector('[name="estado_estudiante"]').value = estudiante.estado_estudiante || 'ACTIVO';
-            inpTelRepresentante.value = estudiante.telefono_representante || '';
             formInscripcion.querySelector('[name="asignatura_pendiente"]').value = estudiante.asignatura_pendiente || '';
+
+            if (inpCondicionSalud) inpCondicionSalud.value = estudiante.condicion_salud || '';
+            if (inpApoyoPedagogico) inpApoyoPedagogico.value = estudiante.apoyo_pedagogico || '';
+            if (inpObsBiopsicosocial) inpObsBiopsicosocial.value = estudiante.observacion_biopsicosocial || '';
+
+            const cedRep = separarCedulaNacionalidad(estudiante.cedula_representante || '', '');
+            if (selPrefijoRep) selPrefijoRep.value = cedRep.prefijo;
+            if (inpCedulaDigitosRep) inpCedulaDigitosRep.value = cedRep.digitos;
+            if (inpNombreRep) inpNombreRep.value = estudiante.nombre_representante || '';
+            if (selParentescoRep) selParentescoRep.value = estudiante.parentesco_representante || 'Madre / Padre';
+            inpTelRepresentante.value = estudiante.telefono_representante || '';
         } else {
-            cedulaEditando = null;
+            modoEdicionActivo = false;
+            cedulaOriginalBD = null;
+            if (btnPestanaInscribir) {
+                btnPestanaInscribir.textContent = 'Inscribir Estudiante';
+            }
             if (tituloFormulario) {
-                tituloFormulario.textContent = 'Registro / Inscripción de Estudiante';
+                tituloFormulario.textContent = 'Registrar Nuevo Estudiante';
             }
             if (btnGuardarEstudiante) {
-                btnGuardarEstudiante.textContent = 'Guardar en base de datos';
+                btnGuardarEstudiante.textContent = 'Guardar estudiante';
             }
             formInscripcion.reset();
+            if (selPrefijoEst) selPrefijoEst.value = 'V';
+            if (selPrefijoRep) selPrefijoRep.value = 'V';
             if (selCodigoGrupo) selCodigoGrupo.value = 'A';
         }
-        actualizarConteoSeccionA();
     }
 
     function cambiarModo(modo, estudianteParaEditar = null) {
@@ -507,7 +580,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             vistaInscripcion.style.display = esInscribir ? 'flex' : 'none';
         }
         if (!esInscribir) {
-            cedulaEditando = null;
+            configurarModoFormulario(false);
             if (mensajeInscripcion) mensajeInscripcion.hidden = true;
             cargarEstudiantesDesdeBD();
         } else if (estudianteParaEditar) {
@@ -546,7 +619,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             const cedulaSoloDigitos = String(est.cedula || '').replace(/\D/g, '');
             const coincidePrefijoCedula = digitosCedula.length > 0 && cedulaSoloDigitos.startsWith(digitosCedula);
             const textoCompleto = normalizarBusquedaAdmin(
-                `${est.cedula} ${est.nombre} ${est.apellido} ${est.grado_cursando} ${est.codigo_grupo} ${est.sexo} ${est.direccion} ${est.telefono_estudiante} ${est.telefono_representante}`
+                `${est.cedula} ${est.nombre} ${est.apellido} ${est.grado_cursando} ${est.codigo_grupo} ${est.sexo} ${est.direccion} ${est.telefono_estudiante} ${est.telefono_representante} ${est.nombre_representante} ${est.condicion_salud}`
             );
 
             if (consultaLimpia && !textoCompleto.includes(consultaLimpia) && !coincidePrefijoCedula) {
@@ -578,14 +651,17 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             tbodyTabla.appendChild(tr);
         } else {
             filtrados.forEach(est => {
+                const cedulaMostrada = formatearCedulaConPrefijo(est.cedula) || '—';
                 const edad = calcularEdadDesdeFecha(est.fecha_nacimiento);
-                const nombreCompleto = [est.apellido, est.nombre].filter(Boolean).join(', ');
+                const nombreFmt = capitalizarPalabras(est.nombre).texto.trim();
+                const apellidoFmt = capitalizarPalabras(est.apellido).texto.trim();
+                const nombreCompleto = [apellidoFmt, nombreFmt].filter(Boolean).join(', ');
                 const telefonoMostrar = est.telefono_estudiante || est.telefono_representante || '—';
                 const claseEstado = est.estado ? 'student-status-badge--activo' : 'student-status-badge--inactivo';
                 const textoEstado = est.estado ? 'Activo' : 'Inactivo';
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
-                    <td><strong>${est.cedula}</strong></td>
+                    <td><strong>${cedulaMostrada}</strong></td>
                     <td>${nombreCompleto || '—'}</td>
                     <td>${edad !== null ? `${edad} años` : '—'}</td>
                     <td>${est.sexo || '—'}</td>
@@ -634,7 +710,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         poblarOpcionesGrupo(inscritosEnA);
         poblarFiltros();
         filtrarEstudiantes();
-        actualizarConteoSeccionA();
     }
 
     botonesModo.forEach(btn => {
@@ -668,14 +743,39 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         });
     }
 
-    [inpNombreEst, inpApellidoEst, inpDireccionEst].forEach(inp => {
+    if (formInscripcion) {
+        formInscripcion.addEventListener('click', (e) => {
+            const btnLimpiarBloque = e.target.closest('[data-clear-block]');
+            if (!btnLimpiarBloque) return;
+            const bloque = btnLimpiarBloque.closest('.students-form-group');
+            limpiarCamposDeBloque(bloque);
+        });
+    }
+
+    if (btnCancelarFormulario) {
+        btnCancelarFormulario.addEventListener('click', () => {
+            cambiarModo('consultar');
+        });
+    }
+
+    [inpCedulaDigitosEst, inpCedulaDigitosRep].forEach(inp => {
         if (!inp) return;
-        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
+        inp.addEventListener('input', () => {
+            inp.value = String(inp.value || '').replace(/\D/g, '').slice(0, 9);
+        });
     });
 
-    [selEtapaCurso, selTipoCursado, selCodigoGrupo].forEach(el => {
-        if (!el) return;
-        el.addEventListener('change', actualizarConteoSeccionA);
+    [
+        inpNombreEst,
+        inpApellidoEst,
+        inpDireccionEst,
+        inpCondicionSalud,
+        inpApoyoPedagogico,
+        inpObsBiopsicosocial,
+        inpNombreRep
+    ].forEach(inp => {
+        if (!inp) return;
+        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
     });
 
     [inpTelEstudiante, inpTelRepresentante].forEach(inp => {
@@ -687,7 +787,15 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         formInscripcion.addEventListener('submit', async (e) => {
             e.preventDefault();
             const datosForm = Object.fromEntries(new FormData(formInscripcion).entries());
-            const cedula = String(datosForm.cedula || '').trim().toUpperCase();
+
+            const prefijoEst = (datosForm.prefijo_cedula_estudiante || 'V').toUpperCase() === 'E' ? 'E' : 'V';
+            const digitosEst = String(datosForm.cedula_digitos_estudiante || '').replace(/\D/g, '').slice(0, 9);
+            const cedula = digitosEst ? `${prefijoEst}-${digitosEst}` : '';
+
+            const prefijoRep = (datosForm.prefijo_cedula_representante || 'V').toUpperCase() === 'E' ? 'E' : 'V';
+            const digitosRep = String(datosForm.cedula_digitos_representante || '').replace(/\D/g, '').slice(0, 9);
+            const cedulaRepresentante = digitosRep ? `${prefijoRep}-${digitosRep}` : '';
+
             const nombre = capitalizarPalabras(datosForm.nombre).texto.trim();
             const apellido = capitalizarPalabras(datosForm.apellido).texto.trim();
             const fechaNacimiento = String(datosForm.fecha_nacimiento || '').trim();
@@ -706,15 +814,21 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
                 codigo_grupo: codigoGrupo,
                 sexo: String(datosForm.sexo || '').trim(),
                 telefono_estudiante: String(datosForm.telefono_estudiante || '').replace(/\D/g, '').slice(0, 11),
-                telefono_representante: String(datosForm.telefono_representante || '').replace(/\D/g, '').slice(0, 11),
-                asignatura_pendiente: String(datosForm.asignatura_pendiente || '').trim(),
-                estado_estudiante: String(datosForm.estado_estudiante || 'ACTIVO').trim().toUpperCase()
+                asignatura_pendiente: capitalizarPalabras(datosForm.asignatura_pendiente).texto.trim(),
+                estado_estudiante: String(datosForm.estado_estudiante || 'ACTIVO').trim().toUpperCase(),
+                condicion_salud: capitalizarPalabras(datosForm.condicion_salud).texto.trim(),
+                apoyo_pedagogico: capitalizarPalabras(datosForm.apoyo_pedagogico).texto.trim(),
+                observacion_biopsicosocial: capitalizarPalabras(datosForm.observacion_biopsicosocial).texto.trim(),
+                cedula_representante: cedulaRepresentante,
+                nombre_representante: capitalizarPalabras(datosForm.nombre_representante).texto.trim(),
+                parentesco_representante: String(datosForm.parentesco_representante || 'Madre / Padre').trim(),
+                telefono_representante: String(datosForm.telefono_representante || '').replace(/\D/g, '').slice(0, 11)
             };
 
             try {
                 let respuesta = null;
-                if (cedulaEditando && window.eel && typeof window.eel.actualizar_estudiante === 'function') {
-                    respuesta = await window.eel.actualizar_estudiante(cedulaEditando, payload)();
+                if (modoEdicionActivo && cedulaOriginalBD && window.eel && typeof window.eel.actualizar_estudiante === 'function') {
+                    respuesta = await window.eel.actualizar_estudiante(cedulaOriginalBD, payload)();
                 } else if (window.eel && typeof window.eel.guardar_estudiante === 'function') {
                     respuesta = await window.eel.guardar_estudiante(payload)();
                 } else {
@@ -767,12 +881,14 @@ function separarCedulaNacionalidad(cedulaStr, nacionalidadStr = '') {
 
 function inicializarModuloDocentes(contenedor) {
     const botonesModo = Array.from(contenedor.querySelectorAll('.students-mode-btn'));
+    const btnPestanaRegistrar = contenedor.querySelector('[data-docente-mode="registrar"]');
     const vistaConsulta = contenedor.querySelector('#docentes-consult-view');
     const vistaRegistro = contenedor.querySelector('#docentes-register-view');
 
     const selNivel = contenedor.querySelector('#filter-docente-nivel');
     const selEstado = contenedor.querySelector('#filter-docente-estado');
     const inpBuscar = contenedor.querySelector('#search-docente');
+    const btnLimpiarFiltros = contenedor.querySelector('#btn-clear-docente-filters');
     const contador = contenedor.querySelector('#docentes-admin-count');
     const tbody = contenedor.querySelector('#docentes-admin-tbody');
 
@@ -808,24 +924,30 @@ function inicializarModuloDocentes(contenedor) {
     function configurarFormularioDocente(modoEdicion, docente = null) {
         if (modoEdicion && docente) {
             cedulaEditando = docente.cedula;
-            tituloForm.textContent = `Editar Datos del Docente (${docente.cedula})`;
-            if (btnGuardarDocente) btnGuardarDocente.textContent = 'Guardar cambios en base de datos';
+            const etiquetaDocente = primerNombreYApellidoJS(docente.nombre, docente.apellido, docente.cedula);
+            if (btnPestanaRegistrar) {
+                btnPestanaRegistrar.textContent = 'Actualizar Docente';
+            }
+            tituloForm.textContent = `Actualizar datos del docente: ${etiquetaDocente}`;
+            if (btnGuardarDocente) btnGuardarDocente.textContent = 'Actualizar docente';
             const separada = separarCedulaNacionalidad(docente.cedula, docente.nacionalidad);
             selPrefijoCedula.value = separada.prefijo;
             inpCedulaDigitos.value = separada.digitos;
-            inpNombre.value = docente.nombre || '';
-            inpApellido.value = docente.apellido || '';
+            inpNombre.value = capitalizarPalabras(docente.nombre || '').texto;
+            inpApellido.value = capitalizarPalabras(docente.apellido || '').texto;
             inpFechaNacimiento.value = docente.fecha_nacimiento || '';
             selSexo.value = docente.sexo || 'No especificado';
             inpTelefono.value = docente.telefono || '';
             inpCorreo.value = docente.correo || '';
-            inpDireccion.value = docente.direccion || '';
+            inpDireccion.value = capitalizarPalabras(docente.direccion || '').texto;
             selGradoAcademico.value = docente.grado_academico || 'Licenciado';
             selFormNivel.value = docente.nivel || 'Liceo';
             selFormEstado.value = docente.estado ? 'ACTIVO' : 'INACTIVO';
-            btnCancelarEdicion.hidden = false;
         } else {
             cedulaEditando = null;
+            if (btnPestanaRegistrar) {
+                btnPestanaRegistrar.textContent = 'Registrar Docente';
+            }
             tituloForm.textContent = 'Registrar Nuevo Docente';
             if (btnGuardarDocente) btnGuardarDocente.textContent = 'Guardar docente y crear usuario';
             formDocente.reset();
@@ -834,7 +956,9 @@ function inicializarModuloDocentes(contenedor) {
             selGradoAcademico.value = 'Licenciado';
             selFormNivel.value = 'Liceo';
             selFormEstado.value = 'ACTIVO';
-            btnCancelarEdicion.hidden = true;
+        }
+        if (btnCancelarEdicion) {
+            btnCancelarEdicion.hidden = false;
         }
         sincronizarCargoInformativo();
     }
@@ -855,7 +979,7 @@ function inicializarModuloDocentes(contenedor) {
             vistaRegistro.style.display = esRegistrar ? 'flex' : 'none';
         }
         if (!esRegistrar) {
-            cedulaEditando = null;
+            configurarFormularioDocente(false);
             if (feedback) feedback.hidden = true;
             cargarDocentesDesdeBD();
         } else if (docenteParaEditar) {
@@ -900,15 +1024,21 @@ function inicializarModuloDocentes(contenedor) {
             tbody.appendChild(tr);
         } else {
             filtrados.forEach(doc => {
-                const nombreCompleto = [doc.apellido, doc.nombre].filter(Boolean).join(', ');
+                const cedulaMostrada = formatearCedulaConPrefijo(doc.cedula) || '—';
+                const nombreFmt = capitalizarPalabras(doc.nombre).texto.trim();
+                const apellidoFmt = capitalizarPalabras(doc.apellido).texto.trim();
+                const nombreCompleto = [apellidoFmt, nombreFmt].filter(Boolean).join(', ');
                 const nivelLower = String(doc.nivel || 'liceo').toLowerCase();
                 const claseNivel = ['primaria', 'liceo', 'ambos'].includes(nivelLower) ? nivelLower : 'liceo';
                 const claseEstado = doc.estado ? 'student-status-badge--activo' : 'student-status-badge--inactivo';
                 const textoEstado = doc.estado ? 'Activo' : 'Inactivo';
+                const avisoSinUsuario = doc.tiene_usuario === false
+                    ? ' <span class="student-status-badge student-status-badge--inactivo">Sin usuario</span>'
+                    : '';
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
-                    <td><strong>${doc.cedula}</strong></td>
-                    <td>${nombreCompleto || '—'}</td>
+                    <td><strong>${cedulaMostrada}</strong></td>
+                    <td>${nombreCompleto || '—'}${avisoSinUsuario}</td>
                     <td><span class="docente-level-pill docente-level-pill--${claseNivel}">${doc.nivel || 'Liceo'}</span></td>
                     <td>${doc.cargo || cargoDesdeNivelJS(doc.nivel)}</td>
                     <td>${doc.telefono || '—'}</td>
@@ -971,6 +1101,25 @@ function inicializarModuloDocentes(contenedor) {
         el.addEventListener('change', renderizarTablaDocentes);
         el.addEventListener('input', renderizarTablaDocentes);
     });
+
+    if (btnLimpiarFiltros) {
+        btnLimpiarFiltros.addEventListener('click', () => {
+            selNivel.value = '';
+            selEstado.value = '';
+            inpBuscar.value = '';
+            renderizarTablaDocentes();
+        });
+    }
+
+    if (formDocente) {
+        formDocente.addEventListener('click', (e) => {
+            const btnLimpiarBloque = e.target.closest('[data-clear-block]');
+            if (!btnLimpiarBloque) return;
+            const bloque = btnLimpiarBloque.closest('.docentes-form-group');
+            limpiarCamposDeBloque(bloque);
+            sincronizarCargoInformativo();
+        });
+    }
 
     btnCancelarEdicion.addEventListener('click', () => cambiarModoDocentes('consultar'));
 
@@ -1596,34 +1745,40 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                         </div>
 
                         <div id="docentes-consult-view" class="students-view-panel" style="display:flex; flex-direction:column; gap:14px;">
-                            <div class="docentes-filters-grid">
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-docente-nivel">Nivel</label>
-                                    <select id="filter-docente-nivel" class="students-select">
-                                        <option value="">Todos los niveles</option>
-                                        <option value="Primaria">Primaria</option>
-                                        <option value="Liceo">Liceo</option>
-                                    </select>
+                            <div class="students-filter-shell">
+                                <div class="docentes-filters-grid">
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-docente-nivel">Nivel</label>
+                                        <select id="filter-docente-nivel" class="students-select">
+                                            <option value="">Todos los niveles</option>
+                                            <option value="Primaria">Primaria</option>
+                                            <option value="Liceo">Liceo</option>
+                                        </select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-docente-estado">Estado</label>
+                                        <select id="filter-docente-estado" class="students-select">
+                                            <option value="">Todos</option>
+                                            <option value="activo">Activo</option>
+                                            <option value="inactivo">Inactivo</option>
+                                        </select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="search-docente">Buscar docente</label>
+                                        <div class="students-search-box">
+                                            <span class="students-search-icon" aria-hidden="true">🔍</span>
+                                            <input id="search-docente" class="admin-input students-search-input" type="search" placeholder="Nombre, apellido o cédula...">
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-docente-estado">Estado</label>
-                                    <select id="filter-docente-estado" class="students-select">
-                                        <option value="">Todos</option>
-                                        <option value="activo">Activo</option>
-                                        <option value="inactivo">Inactivo</option>
-                                    </select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="search-docente">Buscar por nombre, cédula o cargo</label>
-                                    <input id="search-docente" class="admin-input" type="search" placeholder="Ej. V-19450123, E-84210554 o González...">
+
+                                <div class="docentes-consult-footer">
+                                    <span id="docentes-admin-count" class="students-admin-count" role="status" aria-live="polite">No hay docentes registrados</span>
+                                    <button type="button" class="docente-cancel-btn students-clear-btn" id="btn-clear-docente-filters">Limpiar filtros</button>
                                 </div>
                             </div>
 
-                            <div class="docentes-actions-bar">
-                                <span id="docentes-admin-count" class="students-admin-count" role="status" aria-live="polite">No hay docentes registrados</span>
-                            </div>
-
-                            <div class="grade-table-scroll">
+                            <div class="students-table-card">
                                 <table class="admin-table">
                                     <thead>
                                         <tr>
@@ -1642,85 +1797,104 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                         </div>
 
                         <div id="docentes-register-view" class="students-view-panel docentes-form-card" hidden>
-                            <div class="docentes-form-header">
+                            <div class="students-enrollment-header">
                                 <h3 id="docente-form-title">Registrar Nuevo Docente</h3>
                             </div>
 
-                            <form id="docente-form" class="docentes-form-grid">
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Cédula (V- Nacional / E- Extranjera) *</label>
-                                    <div class="docentes-cedula-split">
-                                        <select name="prefijo_cedula" class="students-select" aria-label="Prefijo de cédula">
-                                            <option value="V">V-</option>
-                                            <option value="E">E-</option>
-                                        </select>
-                                        <input type="text" name="cedula_digitos" class="admin-input" inputmode="numeric" maxlength="9" placeholder="Ej. 19450123" required>
+                            <form id="docente-form" class="students-form-stack">
+                                <div class="docentes-form-group docentes-form-group--personal">
+                                    <div class="students-block-header">
+                                        <p class="students-section-subtitle">1. Datos personales y de contacto</p>
+                                        <button type="button" class="students-block-clear-btn" data-clear-block>Limpiar campos</button>
+                                    </div>
+                                    <div class="docentes-form-grid">
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Cédula (V- / E-) *</label>
+                                            <div class="docentes-cedula-split">
+                                                <select name="prefijo_cedula" class="students-select" aria-label="Prefijo de cédula">
+                                                    <option value="V">V-</option>
+                                                    <option value="E">E-</option>
+                                                </select>
+                                                <input type="text" name="cedula_digitos" class="admin-input" inputmode="numeric" maxlength="9" placeholder="Ej. 19450123" required>
+                                            </div>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Nombres *</label>
+                                            <input type="text" name="nombre" class="admin-input" placeholder="Ej. Angher" required>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Apellidos *</label>
+                                            <input type="text" name="apellido" class="admin-input" placeholder="Ej. González" required>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Fecha de nacimiento</label>
+                                            <input type="date" name="fecha_nacimiento" class="admin-input">
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Sexo</label>
+                                            <select name="sexo" class="students-select">
+                                                <option value="No especificado">Seleccionar...</option>
+                                                <option value="Masculino">Masculino</option>
+                                                <option value="Femenino">Femenino</option>
+                                            </select>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Teléfono (máx. 11 dígitos)</label>
+                                            <input type="tel" name="telefono" class="admin-input" maxlength="11" inputmode="numeric" placeholder="Ej. 04120000000">
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Dirección de habitación</label>
+                                            <input type="text" name="direccion" class="admin-input" placeholder="Ej. Charallave, Miranda">
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Nombres *</label>
-                                    <input type="text" name="nombre" class="admin-input" placeholder="Ej. Angher" required>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Apellidos *</label>
-                                    <input type="text" name="apellido" class="admin-input" placeholder="Ej. González" required>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Fecha de nacimiento</label>
-                                    <input type="date" name="fecha_nacimiento" class="admin-input">
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Sexo</label>
-                                    <select name="sexo" class="students-select">
-                                        <option value="No especificado">Seleccionar...</option>
-                                        <option value="Masculino">Masculino</option>
-                                        <option value="Femenino">Femenino</option>
-                                    </select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Teléfono (máx. 11 dígitos)</label>
-                                    <input type="tel" name="telefono" class="admin-input" maxlength="11" inputmode="numeric" placeholder="Ej. 04120000000">
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Correo electrónico</label>
-                                    <input type="email" name="correo" class="admin-input" placeholder="Ej. docente@mandelia.edu.ve">
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Grado académico</label>
-                                    <select name="grado_academico" class="students-select">
-                                        <option value="T.S.U">T.S.U</option>
-                                        <option value="Licenciado">Licenciado</option>
-                                        <option value="Profesor">Profesor</option>
-                                        <option value="Ingeniero">Ingeniero</option>
-                                    </select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Nivel</label>
-                                    <select name="nivel" class="students-select">
-                                        <option value="Liceo">Liceo</option>
-                                        <option value="Primaria">Primaria</option>
-                                        <option value="Ambos">Ambos</option>
-                                    </select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Cargo (automático según nivel)</label>
-                                    <input type="text" name="cargo" class="admin-input" value="Docente - Liceo" readonly disabled>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Estado laboral</label>
-                                    <select name="estado_laboral" class="students-select">
-                                        <option value="ACTIVO">ACTIVO</option>
-                                        <option value="INACTIVO">INACTIVO</option>
-                                    </select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label">Dirección de habitación</label>
-                                    <input type="text" name="direccion" class="admin-input" placeholder="Ej. Charallave, Miranda">
+
+                                <div class="docentes-form-group docentes-form-group--academic">
+                                    <div class="students-block-header">
+                                        <p class="students-section-subtitle">2. Perfil académico, cargo y acceso</p>
+                                        <button type="button" class="students-block-clear-btn" data-clear-block>Limpiar campos</button>
+                                    </div>
+                                    <div class="docentes-form-grid">
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Grado académico</label>
+                                            <select name="grado_academico" class="students-select">
+                                                <option value="T.S.U">T.S.U</option>
+                                                <option value="Licenciado">Licenciado</option>
+                                                <option value="Profesor">Profesor</option>
+                                                <option value="Ingeniero">Ingeniero</option>
+                                            </select>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Nivel</label>
+                                            <select name="nivel" class="students-select">
+                                                <option value="Liceo">Liceo</option>
+                                                <option value="Primaria">Primaria</option>
+                                                <option value="Ambos">Ambos</option>
+                                            </select>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Cargo (automático según nivel)</label>
+                                            <input type="text" name="cargo" class="admin-input" value="Docente - Liceo" readonly disabled>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Estado laboral</label>
+                                            <select name="estado_laboral" class="students-select">
+                                                <option value="ACTIVO">ACTIVO</option>
+                                                <option value="INACTIVO">INACTIVO</option>
+                                            </select>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Correo electrónico</label>
+                                            <input type="email" name="correo" class="admin-input" placeholder="Ej. docente@mandelia.edu.ve">
+                                        </div>
+                                    </div>
                                 </div>
 
-                                <div class="docentes-form-actions">
-                                    <button type="button" class="docente-cancel-btn" id="btn-cancel-docente-edit" hidden>Cancelar edición</button>
-                                    <button type="submit" id="btn-submit-docente-form" class="btn-amarillo">Guardar docente y crear usuario</button>
+                                <div class="students-form-actions">
+                                    <button type="button" class="docente-cancel-btn" id="btn-cancel-docente-edit">Cancelar</button>
+                                    <div class="students-enrollment-submit">
+                                        <button type="submit" id="btn-submit-docente-form" class="btn-amarillo">Guardar docente y crear usuario</button>
+                                    </div>
                                 </div>
                             </form>
 
@@ -1741,41 +1915,46 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                         </div>
 
                         <div id="students-consult-view" class="students-view-panel">
-                            <div class="students-filters-grid">
-                                <div class="students-filter-field students-filter-field--wide">
-                                    <label class="admin-label" for="search-student-query">Buscar por Nombre, Apellido o Cédula (incluye primeros dígitos)</label>
-                                    <input id="search-student-query" class="admin-input" type="search" placeholder="Ej. 318, V-32.145, González o María...">
+                            <div class="students-filter-shell">
+                                <div class="students-filters-grid">
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="search-student-query">Buscar estudiante</label>
+                                        <div class="students-search-box">
+                                            <span class="students-search-icon" aria-hidden="true">🔍</span>
+                                            <input id="search-student-query" class="admin-input students-search-input" type="search" placeholder="Nombre, apellido o cédula...">
+                                        </div>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-student-grado">Grado / Año</label>
+                                        <select id="filter-student-grado" class="students-select"></select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-student-grupo">Grupo / Sección</label>
+                                        <select id="filter-student-grupo" class="students-select"></select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-student-edad">Edad</label>
+                                        <input id="filter-student-edad" class="admin-input" type="number" min="4" max="25" placeholder="Ej. 14">
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-student-estado">Estado</label>
+                                        <select id="filter-student-estado" class="students-select">
+                                            <option value="">Todos</option>
+                                            <option value="activo">Activo</option>
+                                            <option value="inactivo">Inactivo</option>
+                                        </select>
+                                    </div>
+                                    <div class="students-filter-field students-filter-field--action">
+                                        <button type="button" class="docente-cancel-btn students-clear-btn" id="btn-clear-student-filters">Limpiar filtros</button>
+                                    </div>
                                 </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-student-grado">Grado / Año</label>
-                                    <select id="filter-student-grado" class="students-select"></select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-student-grupo">Grupo / Sección</label>
-                                    <select id="filter-student-grupo" class="students-select"></select>
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-student-edad">Edad</label>
-                                    <input id="filter-student-edad" class="admin-input" type="number" min="4" max="25" placeholder="Ej. 14">
-                                </div>
-                                <div class="students-filter-field">
-                                    <label class="admin-label" for="filter-student-estado">Estado</label>
-                                    <select id="filter-student-estado" class="students-select">
-                                        <option value="">Todos</option>
-                                        <option value="activo">Activo</option>
-                                        <option value="inactivo">Inactivo</option>
-                                    </select>
+
+                                <div class="students-admin-actions-bar">
+                                    <span id="students-admin-count" class="students-admin-count" role="status" aria-live="polite">No hay estudiantes disponibles o registrados</span>
                                 </div>
                             </div>
 
-                            <div class="students-admin-actions-bar">
-                                <span id="students-admin-count" class="students-admin-count" role="status" aria-live="polite">No hay estudiantes disponibles o registrados</span>
-                                <div class="students-admin-actions-buttons">
-                                    <button type="button" class="docente-cancel-btn" id="btn-clear-student-filters">Limpiar filtros</button>
-                                </div>
-                            </div>
-
-                            <div class="grade-table-scroll" style="margin-top: 14px;">
+                            <div class="students-table-card">
                                 <table class="admin-table students-admin-table">
                                     <thead>
                                         <tr>
@@ -1797,17 +1976,25 @@ function seleccionarModulo(modulo, boton, subvista = '') {
 
                         <div id="students-enroll-view" class="students-view-panel students-enrollment-card" hidden>
                             <div class="students-enrollment-header">
-                                <h3 id="student-enrollment-title">Registro / Inscripción de Estudiante</h3>
-                                <button type="button" class="docente-cancel-btn" id="btn-switch-to-consult">← Volver a Consulta</button>
+                                <h3 id="student-enrollment-title">Registrar Nuevo Estudiante</h3>
                             </div>
 
-                            <form id="student-enrollment-form">
-                                <div class="students-form-group">
-                                    <p class="students-section-subtitle">Datos personales del estudiante</p>
+                            <form id="student-enrollment-form" class="students-form-stack">
+                                <div class="students-form-group students-form-group--student">
+                                    <div class="students-block-header">
+                                        <p class="students-section-subtitle">1. Datos del estudiante</p>
+                                        <button type="button" class="students-block-clear-btn" data-clear-block>Limpiar campos</button>
+                                    </div>
                                     <div class="students-enrollment-grid">
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Cédula *</label>
-                                            <input type="text" name="cedula" class="admin-input" placeholder="Ej. 31886704 o V-31886704" required>
+                                            <label class="admin-label">Cédula (V- / E-) *</label>
+                                            <div class="docentes-cedula-split">
+                                                <select name="prefijo_cedula_estudiante" class="students-select" aria-label="Prefijo de cédula del estudiante">
+                                                    <option value="V">V-</option>
+                                                    <option value="E">E-</option>
+                                                </select>
+                                                <input type="text" name="cedula_digitos_estudiante" class="admin-input" inputmode="numeric" maxlength="9" placeholder="Ej. 31886704" required>
+                                            </div>
                                         </div>
                                         <div class="students-filter-field">
                                             <label class="admin-label">Nombres *</label>
@@ -1829,23 +2016,17 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                                             </select>
                                         </div>
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Teléfono del estudiante (máx. 11 dígitos)</label>
+                                            <label class="admin-label">Teléfono del estudiante</label>
                                             <input type="tel" name="telefono_estudiante" class="admin-input" maxlength="11" inputmode="numeric" placeholder="Ej. 04120000000">
                                         </div>
-                                        <div class="students-filter-field students-filter-field--wide">
+                                        <div class="students-filter-field">
                                             <label class="admin-label">Dirección de habitación</label>
                                             <input type="text" name="direccion" class="admin-input" placeholder="Ej. Charallave, Miranda">
                                         </div>
-                                    </div>
-                                </div>
-
-                                <div class="students-form-group">
-                                    <p class="students-section-subtitle">Ubicación académica y contacto</p>
-                                    <div class="students-enrollment-grid">
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Nivel y Grado / Año</label>
+                                            <label class="admin-label">Grado / Año y Nivel</label>
                                             <div class="students-split-control">
-                                                <select name="etapa_curso" class="students-split-select" aria-label="Nivel (1er a 6to)">
+                                                <select name="etapa_curso" class="students-split-select" aria-label="Grado o año (1er a 6to)">
                                                     <option value="1er">1er</option>
                                                     <option value="2do">2do</option>
                                                     <option value="3er">3er</option>
@@ -1853,39 +2034,89 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                                                     <option value="5to">5to</option>
                                                     <option value="6to">6to</option>
                                                 </select>
-                                                <select name="tipo_cursado" class="students-split-select" aria-label="Grado o Año">
+                                                <select name="tipo_cursado" class="students-split-select" aria-label="Nivel">
                                                     <option value="grado">grado (Primaria)</option>
                                                     <option value="año">año (Liceo)</option>
                                                 </select>
                                             </div>
                                         </div>
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Sección / Grupo</label>
-                                            <select name="codigo_grupo" class="students-select"></select>
-                                            <small id="student-section-capacity-hint" class="students-section-capacity-text">Sección A (0 / 30 inscritos)</small>
+                                            <label class="admin-label">Sección / Grupo y Estado</label>
+                                            <div class="students-split-control">
+                                                <select name="codigo_grupo" class="students-split-select" aria-label="Sección o grupo"></select>
+                                                <select name="estado_estudiante" class="students-split-select" aria-label="Estado del estudiante">
+                                                    <option value="ACTIVO">ACTIVO</option>
+                                                    <option value="INACTIVO">INACTIVO</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="students-form-group students-form-group--biopsychosocial">
+                                    <div class="students-block-header">
+                                        <p class="students-section-subtitle">2. Datos biopsicosociales</p>
+                                        <button type="button" class="students-block-clear-btn" data-clear-block>Limpiar campos</button>
+                                    </div>
+                                    <div class="students-enrollment-grid">
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Condición médica / alergias</label>
+                                            <input type="text" name="condicion_salud" class="admin-input" placeholder="Ej. Ninguna o Asma leve">
                                         </div>
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Estado del estudiante</label>
-                                            <select name="estado_estudiante" class="students-select">
-                                                <option value="ACTIVO">ACTIVO</option>
-                                                <option value="INACTIVO">INACTIVO</option>
+                                            <label class="admin-label">Apoyo pedagógico / necesidad</label>
+                                            <input type="text" name="apoyo_pedagogico" class="admin-input" placeholder="Ej. Ninguno o Acompañamiento">
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Asignatura pendiente</label>
+                                            <input type="text" name="asignatura_pendiente" class="admin-input" placeholder="Ej. Ninguna o Física">
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Observación biopsicosocial</label>
+                                            <input type="text" name="observacion_biopsicosocial" class="admin-input" placeholder="Ej. Entorno familiar y adaptación">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="students-form-group students-form-group--representative">
+                                    <div class="students-block-header">
+                                        <p class="students-section-subtitle">3. Datos del representante</p>
+                                        <button type="button" class="students-block-clear-btn" data-clear-block>Limpiar campos</button>
+                                    </div>
+                                    <div class="students-enrollment-grid">
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Cédula del representante (V- / E-)</label>
+                                            <div class="docentes-cedula-split">
+                                                <select name="prefijo_cedula_representante" class="students-select" aria-label="Prefijo de cédula del representante">
+                                                    <option value="V">V-</option>
+                                                    <option value="E">E-</option>
+                                                </select>
+                                                <input type="text" name="cedula_digitos_representante" class="admin-input" inputmode="numeric" maxlength="9" placeholder="Ej. 15489210">
+                                            </div>
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Nombre y apellido del representante</label>
+                                            <input type="text" name="nombre_representante" class="admin-input" placeholder="Ej. María González">
+                                        </div>
+                                        <div class="students-filter-field">
+                                            <label class="admin-label">Parentesco</label>
+                                            <select name="parentesco_representante" class="students-select">
+                                                <option value="Madre / Padre">Madre / Padre</option>
+                                                <option value="Representante legal">Representante legal</option>
+                                                <option value="Abuelo(a) / Familiar">Abuelo(a) / Familiar</option>
                                             </select>
                                         </div>
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Teléfono del representante (máx. 11 dígitos)</label>
+                                            <label class="admin-label">Teléfono del representante</label>
                                             <input type="tel" name="telefono_representante" class="admin-input" maxlength="11" inputmode="numeric" placeholder="Ej. 04140000000">
-                                        </div>
-                                        <div class="students-filter-field students-filter-field--wide">
-                                            <label class="admin-label">Asignatura pendiente (materia de año anterior por aprobar)</label>
-                                            <input type="text" name="asignatura_pendiente" class="admin-input" placeholder="Ej. Ninguna o Física">
                                         </div>
                                     </div>
                                 </div>
 
                                 <div class="students-form-actions">
-                                    <button type="reset" class="docente-cancel-btn">Limpiar campos</button>
+                                    <button type="button" class="docente-cancel-btn" id="btn-cancel-student-form">Cancelar</button>
                                     <div class="students-enrollment-submit">
-                                        <button type="submit" id="btn-submit-student-form" class="btn-amarillo">Guardar en base de datos</button>
+                                        <button type="submit" id="btn-submit-student-form" class="btn-amarillo">Guardar estudiante</button>
                                     </div>
                                 </div>
                             </form>

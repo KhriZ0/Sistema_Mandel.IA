@@ -72,7 +72,7 @@ def _normalizar_cedula_ve_ext(cedula_raw: str, nacionalidad_raw: str = "") -> tu
     digitos = _solo_digitos_cedula(texto)
     cedula_formateada = f"{prefijo}-{digitos}" if digitos else ""
     nacionalidad_texto = "Extranjero" if prefijo == "E" else "Venezolano"
-    return cedula_formateada[:10], nacionalidad_texto
+    return cedula_formateada[:12], nacionalidad_texto
 
 
 def _cargo_desde_nivel(nivel: str) -> str:
@@ -91,6 +91,38 @@ def _inferir_nivel_docente(asignatura_impartida: str, cargo: str) -> str:
     if "primaria" in texto or "aula" in texto:
         return "Primaria"
     return "Liceo"
+
+
+def _resolver_rol_desde_usuario_y_empleado(fila_usuario: dict, empleado: dict | None) -> tuple[str | None, bool]:
+    nivel_bd = str(fila_usuario.get("nivel") or "").strip().lower()
+    rol_usuario = ROL_POR_NIVEL.get(nivel_bd)
+
+    cargo = str((empleado or {}).get("cargo") or "").strip().lower()
+    asignatura = str((empleado or {}).get("asignatura_impartida") or "").strip().lower()
+    texto_emp = f"{cargo} {asignatura}"
+
+    es_integral = "integral" in texto_emp or "ambos" in texto_emp
+
+    if "admin" in cargo or "directivo" in cargo or "coordin" in cargo:
+        rol_empleado = "administracion"
+    elif es_integral:
+        rol_empleado = rol_usuario if rol_usuario in ("docente", "docente_primaria") else "docente"
+    elif "primaria" in texto_emp or "aula" in texto_emp:
+        rol_empleado = "docente_primaria"
+    elif "docente" in texto_emp or "liceo" in texto_emp or "media general" in texto_emp:
+        rol_empleado = "docente"
+    else:
+        rol_empleado = None
+
+    if rol_usuario and rol_empleado:
+        if rol_usuario != rol_empleado and not es_integral:
+            return None, False
+        return rol_empleado, es_integral
+
+    if rol_usuario:
+        return rol_usuario, es_integral
+
+    return rol_empleado, es_integral
 
 
 def _password_valida(password_ingresada: str, password_bd: str) -> bool:
@@ -140,27 +172,43 @@ def _buscar_empleado_por_cedula(cursor, cedula_o_usuario: str, contrasena_hash: 
     return None
 
 
+def _buscar_usuario_por_cedula_empleado(cursor, cedula_raw: str) -> dict | None:
+    digitos = _solo_digitos_cedula(cedula_raw)
+    if not digitos:
+        return None
+    cursor.execute(
+        """
+        SELECT id_usuario, nombre_usuario, contrasena, nivel, estado
+        FROM public.usuarios
+        WHERE REGEXP_REPLACE(COALESCE(nombre_usuario, ''), '\\D', '', 'g') = %s
+        LIMIT 1;
+        """,
+        (digitos,),
+    )
+    return cursor.fetchone()
+
+
+def _primer_nombre_y_apellido(nombre: str, apellido: str, fallback: str = "") -> str:
+    partes_nombre = [p for p in str(nombre or "").strip().split() if p]
+    partes_apellido = [p for p in str(apellido or "").strip().split() if p]
+
+    primer_nombre = partes_nombre[0] if partes_nombre else ""
+    primer_apellido = partes_apellido[0] if partes_apellido else ""
+
+    combinado = f"{primer_nombre} {primer_apellido}".strip()
+    return combinado or str(fallback or "").strip()
+
+
 def _resolver_nombre_empleado_o_usuario(empleado: dict | None, fila_usuario: dict) -> str:
     if empleado:
-        nombre_ap = f"{empleado.get('nombre') or ''} {empleado.get('apellido') or ''}".strip()
-        if nombre_ap:
-            return nombre_ap
+        nombre_corto = _primer_nombre_y_apellido(
+            empleado.get("nombre"),
+            empleado.get("apellido"),
+            fallback=fila_usuario.get("nombre_usuario"),
+        )
+        if nombre_corto:
+            return nombre_corto
     return str(fila_usuario.get("nombre_usuario") or "").strip()
-
-
-def _es_docente_integral_para_usuario(cursor, fila_usuario: dict, empleado: dict | None) -> bool:
-    if empleado:
-        return _inferir_nivel_docente(empleado.get("asignatura_impartida"), empleado.get("cargo")) == "Ambos"
-
-    password_hash = str(fila_usuario.get("contrasena") or "").strip()
-    usuario_str = str(fila_usuario.get("nombre_usuario") or "").strip().lower()
-    emp_encontrado = _buscar_empleado_por_cedula(cursor, usuario_str, password_hash)
-    if emp_encontrado:
-        return _inferir_nivel_docente(
-            emp_encontrado.get("asignatura_impartida"),
-            emp_encontrado.get("cargo"),
-        ) == "Ambos"
-    return False
 
 
 def _nivel_usuario_desde_docente(nivel: str) -> str:
@@ -240,16 +288,12 @@ def get_connection():
     return psycopg2.connect(DATABASE_URL)
 
 
-def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
+def validar_credenciales(usuario: str, password: str, rol: str = "") -> dict:
     usuario_limpio = (usuario or "").strip()
     rol_solicitado = (rol or "").strip()
 
     if not usuario_limpio or not password:
         return {"ok": False, "mensaje": "Debe ingresar usuario y contraseña."}
-
-    destino = RUTAS_POR_PERFIL.get(rol_solicitado)
-    if not destino:
-        return {"ok": False, "mensaje": "El perfil seleccionado no es válido."}
 
     conn = get_connection()
     cursor = conn.cursor(cursor_factory=RealDictCursor)
@@ -265,7 +309,19 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
             (usuario_limpio,),
         )
         fila = cursor.fetchone()
+
         if not fila:
+            empleado_sin_usuario = _buscar_empleado_por_cedula(cursor, usuario_limpio)
+            if empleado_sin_usuario:
+                return {
+                    "ok": False,
+                    "codigo": "EMPLEADO_SIN_USUARIO",
+                    "mensaje": (
+                        f"El empleado {empleado_sin_usuario.get('nombre', '')} "
+                        f"{empleado_sin_usuario.get('apellido', '')} ({empleado_sin_usuario.get('cedula', '')}) "
+                        "no tiene un usuario asignado en el sistema."
+                    ).strip(),
+                }
             return {"ok": False, "mensaje": "Usuario o contraseña incorrectos."}
 
         if str(fila.get("estado") or "").strip().upper() != "ACTIVO":
@@ -290,24 +346,26 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
         if estado_lab in ("INACTIVO", "DESHABILITADO"):
             return {"ok": False, "mensaje": "El empleado asociado a este usuario está inactivo."}
 
-        nivel_bd = str(fila.get("nivel") or "").strip()
-        rol_esperado = ROL_POR_NIVEL.get(nivel_bd)
-        if not rol_esperado:
-            return {"ok": False, "mensaje": "El nivel del usuario no es válido."}
-
-        es_integral = _es_docente_integral_para_usuario(cursor, fila, empleado)
-
-        permite_rol = rol_solicitado == rol_esperado or (
-            es_integral
-            and rol_esperado in ("docente", "docente_primaria")
-            and rol_solicitado in ("docente", "docente_primaria")
-        )
-
-        if not permite_rol:
+        rol_resuelto, es_integral = _resolver_rol_desde_usuario_y_empleado(fila, empleado)
+        if not rol_resuelto:
             return {
                 "ok": False,
-                "mensaje": "El perfil seleccionado no corresponde al nivel de este usuario.",
+                "mensaje": "El cargo del empleado no coincide con el nivel del usuario.",
             }
+
+        if rol_solicitado and rol_solicitado != rol_resuelto:
+            if not (es_integral and rol_solicitado in ("docente", "docente_primaria")):
+                return {
+                    "ok": False,
+                    "mensaje": "El perfil seleccionado no corresponde al nivel de este usuario.",
+                }
+            rol_final = rol_solicitado
+        else:
+            rol_final = rol_resuelto
+
+        destino = RUTAS_POR_PERFIL.get(rol_final)
+        if not destino:
+            return {"ok": False, "mensaje": "No se pudo determinar la ruta del panel."}
 
         nombre_visible = _resolver_nombre_empleado_o_usuario(empleado, fila)
     finally:
@@ -319,9 +377,9 @@ def validar_credenciales(usuario: str, password: str, rol: str) -> dict:
         "usuario": nombre_visible,
         "nombre_usuario": fila["nombre_usuario"],
         "nombre_completo": nombre_visible,
-        "rol": rol_solicitado,
+        "rol": rol_final,
         "es_integral": es_integral,
-        "cargo": ETIQUETAS_POR_PERFIL[rol_solicitado],
+        "cargo": ETIQUETAS_POR_PERFIL[rol_final],
         "destino": destino,
     }
 
@@ -384,24 +442,17 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
         if estado_lab in ("INACTIVO", "DESHABILITADO"):
             return {"ok": False, "mensaje": "El empleado asociado está inactivo."}
 
-        nivel_bd = str(fila.get("nivel") or "").strip()
-        rol_esperado = ROL_POR_NIVEL.get(nivel_bd)
-        if not rol_esperado:
-            return {"ok": False, "mensaje": "Nivel de usuario no válido."}
-
-        es_integral = _es_docente_integral_para_usuario(cursor, fila, empleado)
+        rol_resuelto, es_integral = _resolver_rol_desde_usuario_y_empleado(fila, empleado)
+        if not rol_resuelto:
+            return {"ok": False, "mensaje": "El cargo del empleado no coincide con el nivel del usuario."}
 
         if rol_limpio in ETIQUETAS_POR_PERFIL and (
-            rol_limpio == rol_esperado
-            or (
-                es_integral
-                and rol_esperado in ("docente", "docente_primaria")
-                and rol_limpio in ("docente", "docente_primaria")
-            )
+            rol_limpio == rol_resuelto
+            or (es_integral and rol_limpio in ("docente", "docente_primaria"))
         ):
             rol_efectivo = rol_limpio
         else:
-            rol_efectivo = rol_esperado
+            rol_efectivo = rol_resuelto
 
         nombre_visible = _resolver_nombre_empleado_o_usuario(empleado, fila)
     finally:
@@ -419,6 +470,33 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
     }
 
 
+def _formatear_fila_estudiante(fila: dict) -> dict:
+    estado_texto = str(fila.get("estado_estudiante") or "ACTIVO").strip().upper()
+    cedula_norm, _ = _normalizar_cedula_ve_ext(fila.get("cedula"), "")
+    return {
+        "cedula": cedula_norm or str(fila.get("cedula") or "").strip(),
+        "nombre": str(fila.get("nombre") or "").strip(),
+        "apellido": str(fila.get("apellido") or "").strip(),
+        "fecha_nacimiento": fila.get("fecha_nacimiento") or "",
+        "direccion": str(fila.get("direccion") or "").strip(),
+        "grado_cursando": str(fila.get("grado_cursando") or "").strip(),
+        "codigo_grupo": str(fila.get("codigo_grupo") or "").strip(),
+        "foto": str(fila.get("foto") or "").strip(),
+        "sexo": str(fila.get("sexo") or "").strip(),
+        "telefono_estudiante": str(fila.get("telefono_estudiante") or "").strip(),
+        "estado_estudiante": estado_texto,
+        "estado": estado_texto != "INACTIVO",
+        "asignatura_pendiente": str(fila.get("asignatura_pendiente") or "").strip(),
+        "condicion_salud": str(fila.get("condicion_salud") or "").strip(),
+        "apoyo_pedagogico": str(fila.get("apoyo_pedagogico") or "").strip(),
+        "observacion_biopsicosocial": str(fila.get("observacion_biopsicosocial") or "").strip(),
+        "cedula_representante": str(fila.get("cedula_representante") or "").strip(),
+        "nombre_representante": str(fila.get("nombre_representante") or "").strip(),
+        "parentesco_representante": str(fila.get("parentesco_representante") or "").strip(),
+        "telefono_representante": str(fila.get("telefono_representante") or "").strip(),
+    }
+
+
 def listar_estudiantes_bd() -> dict:
     conn = get_connection()
     cursor = conn.cursor(cursor_factory=RealDictCursor)
@@ -427,21 +505,20 @@ def listar_estudiantes_bd() -> dict:
         cursor.execute(
             """
             SELECT
-                cedula,
-                nombre,
-                apellido,
-                TO_CHAR(fecha_nacimiento, 'YYYY-MM-DD') AS fecha_nacimiento,
-                direccion,
-                grado_cursando,
-                codigo_grupo,
-                foto,
-                sexo,
-                telefono_representante,
-                telefono_estudiante,
-                estado_estudiante,
-                asignatura_pendiente
-            FROM public.estudiantes
-            ORDER BY apellido ASC NULLS LAST, nombre ASC NULLS LAST, cedula ASC;
+                e.cedula,
+                e.nombre,
+                e.apellido,
+                TO_CHAR(e.fecha_nacimiento, 'YYYY-MM-DD') AS fecha_nacimiento,
+                e.direccion,
+                e.grado_cursando,
+                e.codigo_grupo,
+                e.foto,
+                e.sexo,
+                e.telefono_estudiante,
+                e.estado_estudiante,
+                e.asignatura_pendiente
+            FROM public.estudiantes e
+            ORDER BY e.apellido ASC NULLS LAST, e.nombre ASC NULLS LAST, e.cedula ASC;
             """
         )
         filas = cursor.fetchall()
@@ -455,34 +532,12 @@ def listar_estudiantes_bd() -> dict:
         cursor.close()
         conn.close()
 
-    estudiantes = []
-    for fila in filas:
-        estado_texto = str(fila.get("estado_estudiante") or "ACTIVO").strip().upper()
-        estudiantes.append(
-            {
-                "cedula": str(fila.get("cedula") or "").strip(),
-                "nombre": str(fila.get("nombre") or "").strip(),
-                "apellido": str(fila.get("apellido") or "").strip(),
-                "fecha_nacimiento": fila.get("fecha_nacimiento") or "",
-                "direccion": str(fila.get("direccion") or "").strip(),
-                "grado_cursando": str(fila.get("grado_cursando") or "").strip(),
-                "codigo_grupo": str(fila.get("codigo_grupo") or "").strip(),
-                "foto": str(fila.get("foto") or "").strip(),
-                "sexo": str(fila.get("sexo") or "").strip(),
-                "telefono_representante": str(fila.get("telefono_representante") or "").strip(),
-                "telefono_estudiante": str(fila.get("telefono_estudiante") or "").strip(),
-                "estado_estudiante": estado_texto,
-                "estado": estado_texto != "INACTIVO",
-                "asignatura_pendiente": str(fila.get("asignatura_pendiente") or "").strip(),
-            }
-        )
-
-    return {"ok": True, "estudiantes": estudiantes}
+    return {"ok": True, "estudiantes": [_formatear_fila_estudiante(fila) for fila in filas]}
 
 
 def guardar_estudiante_bd(datos: dict) -> dict:
     datos = datos or {}
-    cedula = str(datos.get("cedula") or "").strip().upper()
+    cedula, _ = _normalizar_cedula_ve_ext(datos.get("cedula"), datos.get("nacionalidad"))
     nombre = str(datos.get("nombre") or "").strip()
     apellido = str(datos.get("apellido") or "").strip()
     fecha_nacimiento = str(datos.get("fecha_nacimiento") or "").strip()
@@ -493,12 +548,12 @@ def guardar_estudiante_bd(datos: dict) -> dict:
             "mensaje": "Cédula, nombres, apellidos y fecha de nacimiento son obligatorios.",
         }
 
+    digitos = _solo_digitos_cedula(cedula)
     direccion = str(datos.get("direccion") or "").strip() or None
     grado_cursando = str(datos.get("grado_cursando") or "").strip()[:20] or None
     codigo_grupo = str(datos.get("codigo_grupo") or "").strip().upper()[:10] or None
     sexo = str(datos.get("sexo") or "").strip()[:50] or None
     tel_estudiante = _limpiar_telefono_ve(datos.get("telefono_estudiante"))
-    tel_representante = _limpiar_telefono_ve(datos.get("telefono_representante"))
     asignatura_pendiente = str(datos.get("asignatura_pendiente") or "").strip()[:20] or None
     estado_estudiante = str(datos.get("estado_estudiante") or "ACTIVO").strip().upper()[:20] or "ACTIVO"
 
@@ -506,6 +561,29 @@ def guardar_estudiante_bd(datos: dict) -> dict:
     cursor = conn.cursor(cursor_factory=RealDictCursor)
 
     try:
+        cursor.execute(
+            """
+            SELECT cedula, nombre, apellido
+            FROM public.estudiantes
+            WHERE UPPER(cedula) = %s
+               OR REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
+            LIMIT 1;
+            """,
+            (cedula, digitos),
+        )
+        existente = cursor.fetchone()
+        if existente:
+            nombre_existente = f"{existente.get('nombre') or ''} {existente.get('apellido') or ''}".strip()
+            return {
+                "ok": False,
+                "codigo": "CEDULA_DUPLICADA",
+                "mensaje": (
+                    f"Ya existe un estudiante registrado con la cédula {existente.get('cedula') or cedula}"
+                    f"{f' ({nombre_existente})' if nombre_existente else ''}. "
+                    "Usa la opción Editar en la tabla si deseas actualizarlo."
+                ),
+            }
+
         cursor.execute(
             """
             INSERT INTO public.estudiantes (
@@ -517,24 +595,11 @@ def guardar_estudiante_bd(datos: dict) -> dict:
                 grado_cursando,
                 codigo_grupo,
                 sexo,
-                telefono_representante,
                 telefono_estudiante,
                 estado_estudiante,
                 asignatura_pendiente
             )
-            VALUES (%s, %s, %s, %s::date, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (cedula) DO UPDATE SET
-                nombre = EXCLUDED.nombre,
-                apellido = EXCLUDED.apellido,
-                fecha_nacimiento = EXCLUDED.fecha_nacimiento,
-                direccion = EXCLUDED.direccion,
-                grado_cursando = EXCLUDED.grado_cursando,
-                codigo_grupo = EXCLUDED.codigo_grupo,
-                sexo = EXCLUDED.sexo,
-                telefono_representante = EXCLUDED.telefono_representante,
-                telefono_estudiante = EXCLUDED.telefono_estudiante,
-                estado_estudiante = EXCLUDED.estado_estudiante,
-                asignatura_pendiente = EXCLUDED.asignatura_pendiente
+            VALUES (%s, %s, %s, %s::date, %s, %s, %s, %s, %s, %s, %s)
             RETURNING cedula, nombre, apellido, grado_cursando, codigo_grupo, estado_estudiante;
             """,
             (
@@ -546,7 +611,6 @@ def guardar_estudiante_bd(datos: dict) -> dict:
                 grado_cursando,
                 codigo_grupo,
                 sexo,
-                tel_representante,
                 tel_estudiante,
                 estado_estudiante,
                 asignatura_pendiente,
@@ -573,8 +637,8 @@ def guardar_estudiante_bd(datos: dict) -> dict:
 
 def actualizar_estudiante_bd(cedula_original: str, datos: dict) -> dict:
     datos = datos or {}
-    cedula_vieja = str(cedula_original or "").strip().upper()
-    cedula_nueva = str(datos.get("cedula") or "").strip().upper()
+    cedula_vieja, _ = _normalizar_cedula_ve_ext(cedula_original, "")
+    cedula_nueva, _ = _normalizar_cedula_ve_ext(datos.get("cedula"), datos.get("nacionalidad"))
     nombre = str(datos.get("nombre") or "").strip()
     apellido = str(datos.get("apellido") or "").strip()
     fecha_nacimiento = str(datos.get("fecha_nacimiento") or "").strip()
@@ -590,9 +654,11 @@ def actualizar_estudiante_bd(cedula_original: str, datos: dict) -> dict:
     codigo_grupo = str(datos.get("codigo_grupo") or "").strip().upper()[:10] or None
     sexo = str(datos.get("sexo") or "").strip()[:50] or None
     tel_estudiante = _limpiar_telefono_ve(datos.get("telefono_estudiante"))
-    tel_representante = _limpiar_telefono_ve(datos.get("telefono_representante"))
     asignatura_pendiente = str(datos.get("asignatura_pendiente") or "").strip()[:20] or None
     estado_estudiante = str(datos.get("estado_estudiante") or "ACTIVO").strip().upper()[:20] or "ACTIVO"
+
+    digitos_viejos = _solo_digitos_cedula(cedula_vieja)
+    digitos_nuevos = _solo_digitos_cedula(cedula_nueva)
 
     conn = get_connection()
     cursor = conn.cursor(cursor_factory=RealDictCursor)
@@ -610,11 +676,11 @@ def actualizar_estudiante_bd(cedula_original: str, datos: dict) -> dict:
                 grado_cursando = %s,
                 codigo_grupo = %s,
                 sexo = %s,
-                telefono_representante = %s,
                 telefono_estudiante = %s,
                 estado_estudiante = %s,
                 asignatura_pendiente = %s
             WHERE UPPER(cedula) = %s
+               OR REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
             RETURNING cedula, nombre, apellido, grado_cursando, codigo_grupo, estado_estudiante;
             """,
             (
@@ -626,11 +692,11 @@ def actualizar_estudiante_bd(cedula_original: str, datos: dict) -> dict:
                 grado_cursando,
                 codigo_grupo,
                 sexo,
-                tel_representante,
                 tel_estudiante,
                 estado_estudiante,
                 asignatura_pendiente,
                 cedula_vieja,
+                digitos_viejos or digitos_nuevos,
             ),
         )
         actualizado = cursor.fetchone()
@@ -709,6 +775,39 @@ def listar_docentes_bd() -> dict:
             """
         )
         filas = cursor.fetchall()
+
+        docentes = []
+        for fila in filas:
+            estado_texto = str(fila.get("estado_laboral") or "ACTIVO").strip().upper()
+            activo = estado_texto != "INACTIVO" and estado_texto != "DESHABILITADO"
+            cedula_str = str(fila.get("cedula") or "").strip().upper()
+            nacionalidad = "Extranjero" if cedula_str.startswith("E") else "Venezolano"
+            asig_str = str(fila.get("asignatura_impartida") or "").strip()
+            cargo_bd = str(fila.get("cargo") or "").strip()
+            nivel_inferido = _inferir_nivel_docente(asig_str, cargo_bd)
+            cargo_visible = _cargo_desde_nivel(nivel_inferido)
+            tiene_usuario = bool(_buscar_usuario_por_cedula_empleado(cursor, cedula_str))
+
+            docentes.append(
+                {
+                    "cedula": cedula_str,
+                    "nacionalidad": nacionalidad,
+                    "nombre": str(fila.get("nombre") or "").strip(),
+                    "apellido": str(fila.get("apellido") or "").strip(),
+                    "fecha_nacimiento": fila.get("fecha_nacimiento") or "",
+                    "direccion": str(fila.get("direccion") or "").strip(),
+                    "telefono": str(fila.get("telefono") or "").strip(),
+                    "correo": str(fila.get("correo") or "").strip(),
+                    "cargo": cargo_visible,
+                    "sexo": str(fila.get("sexo") or "").strip(),
+                    "grado_academico": str(fila.get("grado_academico") or "").strip(),
+                    "estado_laboral": "ACTIVO" if activo else "INACTIVO",
+                    "estado": activo,
+                    "nivel": nivel_inferido,
+                    "asignatura_impartida": asig_str,
+                    "tiene_usuario": tiene_usuario,
+                }
+            )
     except Exception as exc:
         return {
             "ok": False,
@@ -718,37 +817,6 @@ def listar_docentes_bd() -> dict:
     finally:
         cursor.close()
         conn.close()
-
-    docentes = []
-    for fila in filas:
-        estado_texto = str(fila.get("estado_laboral") or "ACTIVO").strip().upper()
-        activo = estado_texto != "INACTIVO" and estado_texto != "DESHABILITADO"
-        cedula_str = str(fila.get("cedula") or "").strip().upper()
-        nacionalidad = "Extranjero" if cedula_str.startswith("E") else "Venezolano"
-        asig_str = str(fila.get("asignatura_impartida") or "").strip()
-        cargo_bd = str(fila.get("cargo") or "").strip()
-        nivel_inferido = _inferir_nivel_docente(asig_str, cargo_bd)
-        cargo_visible = _cargo_desde_nivel(nivel_inferido)
-
-        docentes.append(
-            {
-                "cedula": cedula_str,
-                "nacionalidad": nacionalidad,
-                "nombre": str(fila.get("nombre") or "").strip(),
-                "apellido": str(fila.get("apellido") or "").strip(),
-                "fecha_nacimiento": fila.get("fecha_nacimiento") or "",
-                "direccion": str(fila.get("direccion") or "").strip(),
-                "telefono": str(fila.get("telefono") or "").strip(),
-                "correo": str(fila.get("correo") or "").strip(),
-                "cargo": cargo_visible,
-                "sexo": str(fila.get("sexo") or "").strip(),
-                "grado_academico": str(fila.get("grado_academico") or "").strip(),
-                "estado_laboral": "ACTIVO" if activo else "INACTIVO",
-                "estado": activo,
-                "nivel": nivel_inferido,
-                "asignatura_impartida": asig_str,
-            }
-        )
 
     return {"ok": True, "docentes": docentes}
 
@@ -772,17 +840,44 @@ def guardar_docente_bd(datos: dict) -> dict:
     asignatura_impartida = nivel[:500]
     estado_laboral = str(datos.get("estado_laboral") or "ACTIVO").strip().upper()[:100] or "ACTIVO"
 
-    if not cedula or not nombre or not apellido:
+    digitos = _solo_digitos_cedula(cedula)
+    if not cedula or len(digitos) < 7 or not nombre or not apellido:
         return {
             "ok": False,
-            "mensaje": "Cédula, nombres y apellidos son obligatorios para registrar el docente.",
+            "mensaje": "Cédula (mínimo 7 dígitos), nombres y apellidos son obligatorios para registrar el docente.",
         }
 
     conn = get_connection()
     cursor = conn.cursor(cursor_factory=RealDictCursor)
-    clave_numerica = _solo_digitos_cedula(cedula) or cedula
+    clave_numerica = digitos
 
     try:
+        cursor.execute(
+            """
+            SELECT cedula, nombre, apellido
+            FROM public.empleados
+            WHERE UPPER(TRIM(cedula)) = %s
+               OR REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
+            LIMIT 1;
+            """,
+            (cedula, digitos),
+        )
+        empleado_existente = cursor.fetchone()
+        if empleado_existente:
+            nombre_existente = (
+                f"{empleado_existente.get('nombre') or ''} {empleado_existente.get('apellido') or ''}"
+            ).strip()
+            return {
+                "ok": False,
+                "codigo": "CEDULA_DUPLICADA",
+                "mensaje": (
+                    f"No se puede crear: ya existe un empleado con la cédula "
+                    f"{empleado_existente.get('cedula') or cedula}"
+                    f"{f' ({nombre_existente})' if nombre_existente else ''}. "
+                    "Usa Editar en la tabla para modificarlo."
+                ),
+            }
+
         cursor.execute(
             """
             INSERT INTO public.empleados (
@@ -800,18 +895,6 @@ def guardar_docente_bd(datos: dict) -> dict:
                 asignatura_impartida
             )
             VALUES (%s, %s, %s, %s::date, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (cedula) DO UPDATE SET
-                nombre = EXCLUDED.nombre,
-                apellido = EXCLUDED.apellido,
-                fecha_nacimiento = EXCLUDED.fecha_nacimiento,
-                direccion = EXCLUDED.direccion,
-                telefono = EXCLUDED.telefono,
-                correo = EXCLUDED.correo,
-                cargo = EXCLUDED.cargo,
-                sexo = EXCLUDED.sexo,
-                grado_academico = EXCLUDED.grado_academico,
-                estado_laboral = EXCLUDED.estado_laboral,
-                asignatura_impartida = EXCLUDED.asignatura_impartida
             RETURNING cedula, nombre, apellido, cargo, estado_laboral;
             """,
             (

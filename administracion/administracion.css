@@ -48,13 +48,22 @@
 .students-admin-toolbar-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
+}
+
+.students-filter-shell {
+    background: linear-gradient(180deg, #fcfcfd 0%, #f6f8fb 100%);
+    border: 1px solid #e1e6ee;
+    border-left: 4px solid var(--amarillo);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.03);
 }
 
 .students-filters-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: 14px 16px;
     align-items: end;
 }
 
@@ -64,8 +73,38 @@
     min-width: 0;
 }
 
-.students-filter-field--wide {
-    grid-column: span 2;
+.students-filter-field--action {
+    justify-content: flex-end;
+}
+
+.students-search-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.students-search-icon {
+    position: absolute;
+    left: 11px;
+    font-size: 13px;
+    pointer-events: none;
+    opacity: 0.65;
+}
+
+.students-search-input {
+    padding-left: 32px;
+    height: 40px;
+    background: var(--blanco);
+}
+
+.students-clear-btn {
+    min-width: 132px;
+    height: 38px;
+    padding: 0 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--blanco);
 }
 
 .students-select {
@@ -86,7 +125,7 @@
 
 .students-split-control {
     display: grid;
-    grid-template-columns: 1fr 1.35fr;
+    grid-template-columns: 0.85fr 1.35fr;
     gap: 8px;
     align-items: center;
 }
@@ -108,43 +147,45 @@
     border-color: var(--amarillo);
 }
 
-.students-section-capacity-text {
-    margin-top: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #4b5563;
-}
-
 .students-admin-actions-bar {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
+    justify-content: space-between;
+    gap: 12px;
     padding-top: 12px;
-    margin-top: 12px;
-    border-top: 1px solid #edf0ee;
-    text-align: center;
-}
-
-.students-admin-actions-buttons {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    margin-top: 14px;
+    border-top: 1px solid #e6ebf2;
 }
 
 .students-admin-count {
-    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    background: var(--blanco);
+    border: 1px solid #dde3ec;
+    border-radius: 999px;
+    font-size: 12.5px;
     font-weight: 700;
-    color: #4b5563;
+    color: #1f2937;
+}
+
+.students-table-card {
+    margin-top: 14px;
+    background: var(--blanco);
+    border: 1px solid #e4e8ef;
+    border-radius: 12px;
+    overflow-x: auto;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.03);
+}
+
+.students-admin-table tbody tr:hover {
+    background: #fafbfe;
 }
 
 .students-enrollment-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 22px;
 }
 
 .students-enrollment-header {
@@ -152,56 +193,102 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    flex-wrap: wrap;
+    padding: 4px 2px;
 }
 
 .students-enrollment-header h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: 18px;
     color: var(--negro);
 }
 
-.students-section-subtitle {
-    margin: 0 0 10px;
-    font-size: 13px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #4b5563;
+.students-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
 }
 
 .students-form-group {
-    padding-bottom: 14px;
-    border-bottom: 1px solid #edf0ee;
+    background: var(--blanco);
+    border: 1px solid #dce2ea;
+    border-left: 4px solid var(--amarillo);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.04);
 }
 
-.students-form-group:last-of-type {
-    border-bottom: none;
-    padding-bottom: 0;
+.students-form-group--biopsychosocial {
+    border-left-color: #1558a6;
+    background: #fafcff;
+}
+
+.students-form-group--representative {
+    border-left-color: var(--rojo);
+    background: #fffdf9;
+}
+
+.students-block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #ebeff5;
+}
+
+.students-section-subtitle {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #1f2937;
+}
+
+.students-block-clear-btn {
+    padding: 5px 12px;
+    background: var(--blanco);
+    border: 1px solid var(--borde);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #4b5563;
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    white-space: nowrap;
+}
+
+.students-block-clear-btn:hover {
+    background: var(--gris-fondo);
+    border-color: #c7cdd6;
+    color: var(--negro);
 }
 
 .students-enrollment-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: 16px 18px;
     align-items: start;
 }
 
 .students-form-actions {
     display: flex;
+    align-items: center;
     justify-content: center;
     gap: 12px;
-    margin-top: 14px;
+    margin-top: 6px;
+    padding-top: 8px;
     flex-wrap: wrap;
 }
 
 .students-enrollment-submit button {
     border-radius: 7px;
-    padding: 10px 20px;
+    padding: 10px 22px;
 }
 
 .students-enrollment-feedback {
-    margin-top: 12px;
+    margin-top: 4px;
     padding: 10px 14px;
     background: #eaf8f0;
     border: 1px solid #c7ead5;
@@ -291,8 +378,10 @@
         grid-template-columns: 1fr;
     }
 
-    .students-filter-field--wide {
-        grid-column: auto;
+    .students-admin-actions-bar {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
     }
 }
 
@@ -307,50 +396,50 @@
 .docentes-unified-card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
 }
 
 .docentes-filters-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: 14px 16px;
     align-items: end;
 }
 
-.docentes-actions-bar {
+.docentes-consult-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding-top: 8px;
-    border-top: 1px solid #edf0ee;
-    flex-wrap: wrap;
+    padding-top: 12px;
+    margin-top: 14px;
+    border-top: 1px solid #e6ebf2;
 }
 
 .docentes-form-card {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 22px;
 }
 
-.docentes-form-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+.docentes-form-group {
+    background: var(--blanco);
+    border: 1px solid #dce2ea;
+    border-left: 4px solid #1558a6;
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.04);
 }
 
-.docentes-form-card h3 {
-    margin: 0;
-    font-size: 16px;
-    color: var(--negro);
+.docentes-form-group--academic {
+    border-left-color: var(--amarillo);
+    background: #fafcff;
 }
 
 .docentes-form-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: 16px 18px;
     align-items: end;
 }
 
@@ -359,15 +448,6 @@
     grid-template-columns: 82px 1fr;
     gap: 8px;
     align-items: center;
-}
-
-.docentes-form-actions {
-    grid-column: 1 / -1;
-    display: flex;
-    justify-content: center;
-    gap: 12px;
-    margin-top: 6px;
-    flex-wrap: wrap;
 }
 
 .docente-cancel-btn {
@@ -435,6 +515,12 @@
     .docentes-form-grid,
     .docentes-cedula-split {
         grid-template-columns: 1fr;
+    }
+
+    .docentes-consult-footer {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
     }
 }
 
