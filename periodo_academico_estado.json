@@ -1,0 +1,26 @@
+{
+  "fecha_inicio_periodo": "",
+  "fecha_fin_periodo": "",
+  "lapsos": [
+    {
+      "numero": 1,
+      "nombre": "I Momento",
+      "fecha_inicio": "",
+      "fecha_fin": ""
+    },
+    {
+      "numero": 2,
+      "nombre": "II Momento",
+      "fecha_inicio": "",
+      "fecha_fin": ""
+    },
+    {
+      "numero": 3,
+      "nombre": "III Momento",
+      "fecha_inicio": "",
+      "fecha_fin": ""
+    }
+  ],
+  "ultima_fecha_valida_dispositivo": "2026-12-02",
+  "actualizado_en": "2026-12-02T11:26:01"
+}

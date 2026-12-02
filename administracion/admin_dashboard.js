@@ -3,6 +3,25 @@ const parametrosAcceso = new URLSearchParams(window.location.search);
 let usuarioSesion = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
 let cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAcceso.get('cargo') || '';
 
+let estadoPeriodoActual = {
+    configurado: true,
+    requiere_modal_asignacion: false,
+    requiere_validacion_reloj: false,
+    anomalias_reloj: [],
+    fecha_dispositivo: '',
+    fecha_referencia_calculo: '',
+    fecha_inicio_periodo: '',
+    fecha_fin_periodo: '',
+    anio_escolar: '2026 - 2027',
+    momento_actual: 'I Momento',
+    numero_momento: 1,
+    lapsos: [],
+    estado_label: 'En curso',
+    estado_codigo: 'in-progress'
+};
+let temporizadorModalPeriodo = null;
+let modalPeriodoPospuestoEnSesion = false;
+
 function aplicarDatosEncabezadoAdmin(nombreUsuario, cargoUsuario) {
     if (nombreUsuario) {
         usuarioSesion = nombreUsuario;
@@ -50,6 +69,239 @@ function renderizarBotonPanelLateralIntegral(esIntegral, rolActual) {
     };
 }
 
+function renderizarIndicadorEstadoPeriodo(contenedorEstado, periodo) {
+    if (!contenedorEstado) return;
+    const requiereAsignar = Boolean(periodo.requiere_modal_asignacion || periodo.requiere_validacion_reloj || !periodo.configurado);
+    const texto = periodo.estado_label || (requiereAsignar ? 'Asignar' : 'En curso');
+
+    if (requiereAsignar) {
+        contenedorEstado.className = '';
+        contenedorEstado.removeAttribute('role');
+        contenedorEstado.removeAttribute('aria-live');
+        contenedorEstado.innerHTML = `<button type="button" class="period-assign-btn" data-open-period-modal>${texto}</button>`;
+    } else {
+        contenedorEstado.className = 'academic-period-status';
+        contenedorEstado.setAttribute('role', 'status');
+        contenedorEstado.setAttribute('aria-live', 'polite');
+        contenedorEstado.innerHTML = `
+            <span class="academic-period-status-dot" aria-hidden="true"></span>
+            <span data-period-status-label>${texto}</span>
+        `;
+    }
+}
+
+function aplicarEstadoPeriodoEnInterfaz(periodo) {
+    if (!periodo || typeof periodo !== 'object') return;
+    estadoPeriodoActual = {
+        ...estadoPeriodoActual,
+        ...periodo
+    };
+
+    const anioTexto = estadoPeriodoActual.anio_escolar || 'Sin asignar';
+    const momentoTexto = estadoPeriodoActual.momento_actual || 'Sin definir';
+    const estadoCodigo = estadoPeriodoActual.estado_codigo || 'in-progress';
+
+    document.querySelectorAll('[data-academic-period-year]').forEach(el => {
+        el.textContent = anioTexto;
+    });
+
+    document.querySelectorAll('[data-academic-term]').forEach(el => {
+        el.textContent = momentoTexto;
+    });
+
+    document.querySelectorAll('[data-period-status-container]').forEach(el => {
+        renderizarIndicadorEstadoPeriodo(el, estadoPeriodoActual);
+    });
+
+    document.querySelectorAll('.academic-period-card').forEach(card => {
+        card.setAttribute('data-period-status', estadoCodigo);
+    });
+}
+
+function abrirModalPeriodoAcademico(periodo) {
+    const backdrop = document.getElementById('academic-period-modal-backdrop');
+    const modal = document.getElementById('academic-period-modal');
+    const form = document.getElementById('academic-period-form');
+    const badge = document.getElementById('period-modal-badge');
+    const titulo = document.getElementById('period-modal-title');
+    const desc = document.getElementById('period-modal-description');
+    const alertaReloj = document.getElementById('period-clock-alert');
+    const textoReloj = document.getElementById('period-clock-alert-text');
+    const feedback = document.getElementById('period-modal-feedback');
+
+    if (!backdrop || !modal || !form) return;
+
+    const info = periodo || estadoPeriodoActual;
+    if (feedback) {
+        feedback.hidden = true;
+        feedback.textContent = '';
+    }
+
+    if (info.requiere_validacion_reloj && Array.isArray(info.anomalias_reloj) && info.anomalias_reloj.length) {
+        if (badge) badge.textContent = 'ALERTA DE RELOJ DEL EQUIPO';
+        if (titulo) titulo.textContent = 'Se detectó un cambio brusco en la fecha del dispositivo';
+        if (desc) {
+            desc.textContent = 'Para evitar comprometer el cálculo del período y los lapsos sin conexión, el sistema no confió automáticamente en el reloj del equipo. Verifica o confirma las fechas del período académico.';
+        }
+        if (alertaReloj && textoReloj) {
+            textoReloj.textContent = info.anomalias_reloj.join(' ');
+            alertaReloj.hidden = false;
+        }
+    } else {
+        if (badge) badge.textContent = 'PERÍODO ACADÉMICO';
+        if (titulo) titulo.textContent = 'Período académico pendiente de asignar';
+        if (desc) {
+            desc.textContent = 'No se ha establecido la fecha de inicio del año escolar actual. Ingresa manualmente la fecha de inicio y cierre (y las fechas de cada momento/lapso si deseas detallarlas) para calcular el momento en curso de forma persistente.';
+        }
+        if (alertaReloj) {
+            alertaReloj.hidden = true;
+            if (textoReloj) textoReloj.textContent = '';
+        }
+    }
+
+    const inpInicio = form.querySelector('[name="fecha_inicio_periodo"]');
+    const inpFin = form.querySelector('[name="fecha_fin_periodo"]');
+    if (inpInicio) inpInicio.value = info.fecha_inicio_periodo || '';
+    if (inpFin) inpFin.value = info.fecha_fin_periodo || '';
+
+    const lapsos = Array.isArray(info.lapsos) ? info.lapsos : [];
+    [1, 2, 3].forEach(num => {
+        const lapso = lapsos.find(item => Number(item.numero) === num) || {};
+        const inpLIni = form.querySelector(`[name="lapso_${num}_inicio"]`);
+        const inpLFin = form.querySelector(`[name="lapso_${num}_fin"]`);
+        if (inpLIni) inpLIni.value = lapso.fecha_inicio || '';
+        if (inpLFin) inpLFin.value = lapso.fecha_fin || '';
+    });
+
+    backdrop.hidden = false;
+    modal.hidden = false;
+    backdrop.classList.add('is-open');
+    modal.classList.add('is-open');
+    setTimeout(() => {
+        if (inpInicio) inpInicio.focus();
+    }, 120);
+}
+
+function cerrarModalPeriodoAcademico(posponerEnSesion = false) {
+    if (posponerEnSesion) {
+        modalPeriodoPospuestoEnSesion = true;
+    }
+    const backdrop = document.getElementById('academic-period-modal-backdrop');
+    const modal = document.getElementById('academic-period-modal');
+    if (backdrop) {
+        backdrop.classList.remove('is-open');
+        backdrop.hidden = true;
+    }
+    if (modal) {
+        modal.classList.remove('is-open');
+        modal.hidden = true;
+    }
+}
+
+async function verificarPeriodoTrasCargaAdmin() {
+    window.clearTimeout(temporizadorModalPeriodo);
+
+    let respuesta = null;
+    if (window.eel && typeof window.eel.obtener_estado_periodo === 'function') {
+        try {
+            respuesta = await window.eel.obtener_estado_periodo(false)();
+        } catch (_error) {
+            respuesta = null;
+        }
+    }
+
+    if (respuesta && respuesta.ok) {
+        aplicarEstadoPeriodoEnInterfaz(respuesta);
+        const necesitaAtencion = Boolean(respuesta.requiere_modal_asignacion || respuesta.requiere_validacion_reloj);
+        if (necesitaAtencion && !modalPeriodoPospuestoEnSesion) {
+            temporizadorModalPeriodo = window.setTimeout(() => {
+                abrirModalPeriodoAcademico(respuesta);
+                temporizadorModalPeriodo = null;
+            }, 1500);
+        }
+    }
+}
+
+function inicializarEventosModalPeriodo() {
+    const form = document.getElementById('academic-period-form');
+    const btnCerrar = document.getElementById('btn-close-period-modal');
+    const btnPosponer = document.getElementById('btn-defer-period-modal');
+    const backdrop = document.getElementById('academic-period-modal-backdrop');
+    const feedback = document.getElementById('period-modal-feedback');
+
+    if (btnCerrar) {
+        btnCerrar.addEventListener('click', () => cerrarModalPeriodoAcademico(true));
+    }
+    if (btnPosponer) {
+        btnPosponer.addEventListener('click', () => cerrarModalPeriodoAcademico(true));
+    }
+    if (backdrop) {
+        backdrop.addEventListener('click', () => cerrarModalPeriodoAcademico(true));
+    }
+
+    if (form) {
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const datos = Object.fromEntries(new FormData(form).entries());
+
+            const payload = {
+                fecha_inicio_periodo: String(datos.fecha_inicio_periodo || '').trim(),
+                fecha_fin_periodo: String(datos.fecha_fin_periodo || '').trim(),
+                lapsos: [
+                    {
+                        numero: 1,
+                        nombre: 'I Momento',
+                        fecha_inicio: String(datos.lapso_1_inicio || '').trim(),
+                        fecha_fin: String(datos.lapso_1_fin || '').trim()
+                    },
+                    {
+                        numero: 2,
+                        nombre: 'II Momento',
+                        fecha_inicio: String(datos.lapso_2_inicio || '').trim(),
+                        fecha_fin: String(datos.lapso_2_fin || '').trim()
+                    },
+                    {
+                        numero: 3,
+                        nombre: 'III Momento',
+                        fecha_inicio: String(datos.lapso_3_inicio || '').trim(),
+                        fecha_fin: String(datos.lapso_3_fin || '').trim()
+                    }
+                ]
+            };
+
+            if (!payload.fecha_inicio_periodo) return;
+
+            if (!window.eel || typeof window.eel.guardar_periodo_academico !== 'function') {
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.textContent = 'No se pudo conectar con Python para guardar el período académico.';
+                }
+                return;
+            }
+
+            try {
+                const res = await window.eel.guardar_periodo_academico(payload)();
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.textContent = (res && res.mensaje) || 'No se pudo guardar el período académico.';
+                }
+                if (res && res.ok && res.periodo) {
+                    modalPeriodoPospuestoEnSesion = false;
+                    aplicarEstadoPeriodoEnInterfaz(res.periodo);
+                    setTimeout(() => {
+                        cerrarModalPeriodoAcademico(false);
+                    }, 450);
+                }
+            } catch (_error) {
+                if (feedback) {
+                    feedback.hidden = false;
+                    feedback.textContent = 'Ocurrió un error al guardar el período académico.';
+                }
+            }
+        });
+    }
+}
+
 async function sincronizarSesionAdminDesdeBD() {
     const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
     const rolInicial = sessionStorage.getItem('mandel.rol') || '';
@@ -69,6 +321,7 @@ async function sincronizarSesionAdminDesdeBD() {
                 sessionStorage.setItem('mandel.integral', respuesta.es_integral ? '1' : '0');
                 aplicarDatosEncabezadoAdmin(respuesta.usuario, respuesta.cargo);
                 renderizarBotonPanelLateralIntegral(Boolean(respuesta.es_integral), respuesta.rol);
+                await verificarPeriodoTrasCargaAdmin();
                 return;
             }
             window.location.replace('/login/login.html');
@@ -84,6 +337,7 @@ async function sincronizarSesionAdminDesdeBD() {
     }
     const integralGuardado = sessionStorage.getItem('mandel.integral') === '1';
     renderizarBotonPanelLateralIntegral(integralGuardado, rolInicial);
+    await verificarPeriodoTrasCargaAdmin();
 }
 
 if (usuarioSesion || cargoSesion) {
@@ -183,7 +437,7 @@ function mostrarInicio(boton) {
             </div>
 
             <div class="widgets-row">
-                <section class="widget academic-period-card academic-period-card--centered" aria-labelledby="academic-period-title" data-period-status="in-progress">
+                <section class="widget academic-period-card academic-period-card--centered" aria-labelledby="academic-period-title" data-period-status="${estadoPeriodoActual.estado_codigo || 'in-progress'}">
                     <div class="academic-period-main">
                         <span class="academic-period-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -193,18 +447,15 @@ function mostrarInicio(boton) {
                         </span>
                         <div class="academic-period-content">
                             <h3 id="academic-period-title">Período académico actual</h3>
-                            <p class="academic-period-year" data-academic-period-year>2026 - 2027</p>
+                            <p class="academic-period-year" data-academic-period-year>${estadoPeriodoActual.anio_escolar || '2026 - 2027'}</p>
                         </div>
-                        <span class="academic-period-status" role="status" aria-live="polite">
-                            <span class="academic-period-status-dot" aria-hidden="true"></span>
-                            <span data-period-status-label>En curso</span>
-                        </span>
+                        <div data-period-status-container></div>
                     </div>
 
                     <div class="academic-period-meta">
                         <div class="academic-period-meta-item">
                             <span>Momento / Lapso en curso</span>
-                            <strong data-academic-term>I Momento</strong>
+                            <strong data-academic-term>${estadoPeriodoActual.momento_actual || 'I Momento'}</strong>
                         </div>
                         <div class="academic-period-meta-item">
                             <span>Código DEA del plantel</span>
@@ -250,6 +501,7 @@ function mostrarInicio(boton) {
             </div>
         `;
         aplicarDatosEncabezadoAdmin(usuarioSesion, cargoSesion);
+        aplicarEstadoPeriodoEnInterfaz(estadoPeriodoActual);
         renderizarBotonPanelLateralIntegral(sessionStorage.getItem('mandel.integral') === '1', sessionStorage.getItem('mandel.rol') || '');
     });
 }
@@ -298,8 +550,6 @@ function actualizarSeccionesDesdePython(secciones) {
 }
 
 // ================= UTILIDADES DE TEXTO Y FORMULARIO =================
-const CUPO_REFERENCIA_SECCION = 30;
-
 function normalizarBusquedaAdmin(texto) {
     return String(texto || '')
         .normalize('NFD')
@@ -359,10 +609,6 @@ function limpiarCamposDeBloque(bloqueEl) {
                 campo.value = 'V';
             } else if (campo.name === 'sexo') {
                 campo.value = campo.querySelector('option[value="No especificado"]') ? 'No especificado' : 'Masculino';
-            } else if (campo.name === 'etapa_curso') {
-                campo.value = '1er';
-            } else if (campo.name === 'tipo_cursado') {
-                campo.value = 'grado';
             } else if (campo.name === 'estado_estudiante' || campo.name === 'estado_laboral') {
                 campo.value = 'ACTIVO';
             } else if (campo.name === 'parentesco_representante') {
@@ -407,18 +653,6 @@ function limitarTelefonoVE(inputEl) {
     }
 }
 
-function parsearGradoCursando(gradoTexto) {
-    const limpio = String(gradoTexto || '').trim().toLowerCase();
-    const match = limpio.match(/^(1er|2do|3er|4to|5to|6to)\s*(grado|año)/);
-    if (match) {
-        return {
-            etapa: match[1],
-            tipo: match[2]
-        };
-    }
-    return { etapa: '1er', tipo: 'grado' };
-}
-
 function deshabilitarAutocompletadoEnContenedor(contenedor) {
     if (!contenedor) return;
     contenedor.querySelectorAll('form').forEach(form => form.setAttribute('autocomplete', 'off'));
@@ -449,15 +683,14 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     const btnGuardarEstudiante = contenedor.querySelector('#btn-submit-student-form');
     const formInscripcion = contenedor.querySelector('#student-enrollment-form');
     const mensajeInscripcion = contenedor.querySelector('#student-enrollment-feedback');
+    const cuadroReingreso = contenedor.querySelector('#student-reentry-box');
 
     const selPrefijoEst = formInscripcion ? formInscripcion.querySelector('[name="prefijo_cedula_estudiante"]') : null;
     const inpCedulaDigitosEst = formInscripcion ? formInscripcion.querySelector('[name="cedula_digitos_estudiante"]') : null;
     const inpNombreEst = formInscripcion ? formInscripcion.querySelector('[name="nombre"]') : null;
     const inpApellidoEst = formInscripcion ? formInscripcion.querySelector('[name="apellido"]') : null;
     const inpDireccionEst = formInscripcion ? formInscripcion.querySelector('[name="direccion"]') : null;
-    const selEtapaCurso = formInscripcion ? formInscripcion.querySelector('[name="etapa_curso"]') : null;
-    const selTipoCursado = formInscripcion ? formInscripcion.querySelector('[name="tipo_cursado"]') : null;
-    const selCodigoGrupo = formInscripcion ? formInscripcion.querySelector('[name="codigo_grupo"]') : null;
+    const selEstadoEst = formInscripcion ? formInscripcion.querySelector('[name="estado_estudiante"]') : null;
     const inpTelEstudiante = formInscripcion ? formInscripcion.querySelector('[name="telefono_estudiante"]') : null;
 
     const inpCondicionSalud = formInscripcion ? formInscripcion.querySelector('[name="condicion_salud"]') : null;
@@ -473,34 +706,52 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     let cedulaOriginalBD = null;
     let modoEdicionActivo = false;
     let errorCargaBD = '';
+    let temporizadorReingreso = null;
 
-    function construirGradoCursando() {
-        const etapa = (selEtapaCurso?.value || '').trim();
-        const tipo = (selTipoCursado?.value || '').trim();
-        if (!etapa || !tipo) return '';
-        return `${etapa} ${tipo}`;
+    function ocultarCuadroReingreso() {
+        if (!cuadroReingreso) return;
+        cuadroReingreso.hidden = true;
+        cuadroReingreso.innerHTML = '';
     }
 
-    function poblarOpcionesGrupo(inscritosEnA) {
-        if (!selCodigoGrupo) return;
-        const valorPrevio = selCodigoGrupo.value || 'A';
-        const cantidadA = typeof inscritosEnA === 'number' ? inscritosEnA : 0;
+    async function verificarReinscripcionPorCedula() {
+        window.clearTimeout(temporizadorReingreso);
+        if (!cuadroReingreso) return;
 
-        selCodigoGrupo.replaceChildren(
-            new Option(`A (${cantidadA}/${CUPO_REFERENCIA_SECCION} inscritos)`, 'A'),
-            new Option(`B (0/${CUPO_REFERENCIA_SECCION} inscritos)`, 'B'),
-            new Option(`C (0/${CUPO_REFERENCIA_SECCION} inscritos)`, 'C')
-        );
-
-        if ([...selCodigoGrupo.options].some(o => o.value === valorPrevio)) {
-            selCodigoGrupo.value = valorPrevio;
-        } else {
-            selCodigoGrupo.value = 'A';
+        const prefijo = (selPrefijoEst?.value || 'V').toUpperCase() === 'E' ? 'E' : 'V';
+        const digitos = String(inpCedulaDigitosEst?.value || '').replace(/\D/g, '').slice(0, 9);
+        if (digitos.length < 7) {
+            ocultarCuadroReingreso();
+            return;
         }
+
+        const cedulaCompleta = `${prefijo}-${digitos}`;
+        if (!window.eel || typeof window.eel.evaluar_reinscripcion_estudiante !== 'function') {
+            ocultarCuadroReingreso();
+            return;
+        }
+
+        temporizadorReingreso = window.setTimeout(async () => {
+            try {
+                const res = await window.eel.evaluar_reinscripcion_estudiante(cedulaCompleta)();
+                if (res && res.ok && res.mostrar_cuadro) {
+                    cuadroReingreso.hidden = false;
+                    cuadroReingreso.innerHTML = `
+                        <strong>Reinscripción detectada (${res.periodo_anterior || 'Período anterior'})</strong>
+                        <span>${res.mensaje}</span>
+                    `;
+                } else {
+                    ocultarCuadroReingreso();
+                }
+            } catch (_err) {
+                ocultarCuadroReingreso();
+            }
+        }, 250);
     }
 
     function configurarModoFormulario(modoEdicion, estudiante = null) {
         if (!formInscripcion) return;
+        ocultarCuadroReingreso();
         if (modoEdicion && estudiante) {
             modoEdicionActivo = true;
             cedulaOriginalBD = String(estudiante.cedula || '').trim().toUpperCase();
@@ -527,12 +778,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             inpTelEstudiante.value = estudiante.telefono_estudiante || '';
             inpDireccionEst.value = capitalizarPalabras(estudiante.direccion || '').texto;
 
-            const parsed = parsearGradoCursando(estudiante.grado_cursando);
-            if (selEtapaCurso) selEtapaCurso.value = parsed.etapa;
-            if (selTipoCursado) selTipoCursado.value = parsed.tipo;
-            if (selCodigoGrupo) selCodigoGrupo.value = (estudiante.codigo_grupo || 'A').toUpperCase();
-
-            formInscripcion.querySelector('[name="estado_estudiante"]').value = estudiante.estado_estudiante || 'ACTIVO';
+            if (selEstadoEst) selEstadoEst.value = estudiante.estado_estudiante || 'ACTIVO';
             formInscripcion.querySelector('[name="asignatura_pendiente"]').value = estudiante.asignatura_pendiente || '';
 
             if (inpCondicionSalud) inpCondicionSalud.value = estudiante.condicion_salud || '';
@@ -545,6 +791,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             if (inpNombreRep) inpNombreRep.value = estudiante.nombre_representante || '';
             if (selParentescoRep) selParentescoRep.value = estudiante.parentesco_representante || 'Madre / Padre';
             inpTelRepresentante.value = estudiante.telefono_representante || '';
+            verificarReinscripcionPorCedula();
         } else {
             modoEdicionActivo = false;
             cedulaOriginalBD = null;
@@ -560,7 +807,7 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             formInscripcion.reset();
             if (selPrefijoEst) selPrefijoEst.value = 'V';
             if (selPrefijoRep) selPrefijoRep.value = 'V';
-            if (selCodigoGrupo) selCodigoGrupo.value = 'A';
+            if (selEstadoEst) selEstadoEst.value = 'ACTIVO';
         }
     }
 
@@ -704,10 +951,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             errorCargaBD = 'Servicio de base de datos no disponible.';
         }
 
-        const inscritosEnA = estudiantesBD.filter(
-            e => normalizarBusquedaAdmin(e.codigo_grupo || 'A') === 'a'
-        ).length;
-        poblarOpcionesGrupo(inscritosEnA);
         poblarFiltros();
         filtrarEstudiantes();
     }
@@ -749,6 +992,9 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             if (!btnLimpiarBloque) return;
             const bloque = btnLimpiarBloque.closest('.students-form-group');
             limpiarCamposDeBloque(bloque);
+            if (bloque && bloque.contains(inpCedulaDigitosEst)) {
+                ocultarCuadroReingreso();
+            }
         });
     }
 
@@ -758,12 +1004,22 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         });
     }
 
-    [inpCedulaDigitosEst, inpCedulaDigitosRep].forEach(inp => {
-        if (!inp) return;
-        inp.addEventListener('input', () => {
-            inp.value = String(inp.value || '').replace(/\D/g, '').slice(0, 9);
+    if (inpCedulaDigitosEst) {
+        inpCedulaDigitosEst.addEventListener('input', () => {
+            inpCedulaDigitosEst.value = String(inpCedulaDigitosEst.value || '').replace(/\D/g, '').slice(0, 9);
+            verificarReinscripcionPorCedula();
         });
-    });
+    }
+
+    if (selPrefijoEst) {
+        selPrefijoEst.addEventListener('change', verificarReinscripcionPorCedula);
+    }
+
+    if (inpCedulaDigitosRep) {
+        inpCedulaDigitosRep.addEventListener('input', () => {
+            inpCedulaDigitosRep.value = String(inpCedulaDigitosRep.value || '').replace(/\D/g, '').slice(0, 9);
+        });
+    }
 
     [
         inpNombreEst,
@@ -799,8 +1055,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
             const nombre = capitalizarPalabras(datosForm.nombre).texto.trim();
             const apellido = capitalizarPalabras(datosForm.apellido).texto.trim();
             const fechaNacimiento = String(datosForm.fecha_nacimiento || '').trim();
-            const gradoCursando = construirGradoCursando();
-            const codigoGrupo = String(datosForm.codigo_grupo || 'A').trim().toUpperCase();
 
             if (!cedula || !nombre || !apellido || !fechaNacimiento) return;
 
@@ -810,8 +1064,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
                 apellido,
                 fecha_nacimiento: fechaNacimiento,
                 direccion: capitalizarPalabras(datosForm.direccion).texto.trim(),
-                grado_cursando: gradoCursando,
-                codigo_grupo: codigoGrupo,
                 sexo: String(datosForm.sexo || '').trim(),
                 telefono_estudiante: String(datosForm.telefono_estudiante || '').replace(/\D/g, '').slice(0, 11),
                 asignatura_pendiente: capitalizarPalabras(datosForm.asignatura_pendiente).texto.trim(),
@@ -853,7 +1105,6 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
     }
 
     deshabilitarAutocompletadoEnContenedor(contenedor);
-    poblarOpcionesGrupo(0);
     poblarFiltros();
     filtrarEstudiantes();
     cargarEstudiantesDesdeBD();
@@ -2024,32 +2275,13 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                                             <input type="text" name="direccion" class="admin-input" placeholder="Ej. Charallave, Miranda">
                                         </div>
                                         <div class="students-filter-field">
-                                            <label class="admin-label">Grado / Año y Nivel</label>
-                                            <div class="students-split-control">
-                                                <select name="etapa_curso" class="students-split-select" aria-label="Grado o año (1er a 6to)">
-                                                    <option value="1er">1er</option>
-                                                    <option value="2do">2do</option>
-                                                    <option value="3er">3er</option>
-                                                    <option value="4to">4to</option>
-                                                    <option value="5to">5to</option>
-                                                    <option value="6to">6to</option>
-                                                </select>
-                                                <select name="tipo_cursado" class="students-split-select" aria-label="Nivel">
-                                                    <option value="grado">grado (Primaria)</option>
-                                                    <option value="año">año (Liceo)</option>
-                                                </select>
-                                            </div>
+                                            <label class="admin-label">Estado del estudiante</label>
+                                            <select name="estado_estudiante" class="students-select" aria-label="Estado del estudiante">
+                                                <option value="ACTIVO">ACTIVO</option>
+                                                <option value="INACTIVO">INACTIVO</option>
+                                            </select>
                                         </div>
-                                        <div class="students-filter-field">
-                                            <label class="admin-label">Sección / Grupo y Estado</label>
-                                            <div class="students-split-control">
-                                                <select name="codigo_grupo" class="students-split-select" aria-label="Sección o grupo"></select>
-                                                <select name="estado_estudiante" class="students-split-select" aria-label="Estado del estudiante">
-                                                    <option value="ACTIVO">ACTIVO</option>
-                                                    <option value="INACTIVO">INACTIVO</option>
-                                                </select>
-                                            </div>
-                                        </div>
+                                        <div id="student-reentry-box" class="student-reentry-box" hidden></div>
                                     </div>
                                 </div>
 
@@ -2165,7 +2397,7 @@ function seleccionarModulo(modulo, boton, subvista = '') {
             ? `
                 <div class="welcome-banner course-module-banner">
                     <div>
-                        <span class="course-eyebrow">PERÍODO ACADÉMICO 2026–2027</span>
+                        <span class="course-eyebrow">PERÍODO ACADÉMICO ${estadoPeriodoActual.anio_escolar || '2026 - 2027'}</span>
                         <h1>Módulo: ${modulo}</h1>
                         <h2>${configuracionEncabezadoAdmin.subtitulo}</h2>
                         <p class="course-module-description">${configuracionEncabezadoAdmin.descripcion}</p>
@@ -2178,7 +2410,7 @@ function seleccionarModulo(modulo, boton, subvista = '') {
             : `
                 <div class="welcome-banner course-module-banner">
                     <div>
-                        <span class="course-eyebrow">PERÍODO ACADÉMICO 2026–2027</span>
+                        <span class="course-eyebrow">PERÍODO ACADÉMICO ${estadoPeriodoActual.anio_escolar || '2026 - 2027'}</span>
                         <h1>Módulo: ${modulo}</h1>
                         <h2>Administración • C.E.E. Nelson Mandela</h2>
                         <p class="course-module-description">Espacio de gestión administrativa del plantel.</p>
@@ -2346,6 +2578,13 @@ document.getElementById('actions-nav').addEventListener('click', (event) => {
 });
 
 document.getElementById('main-content').addEventListener('click', (event) => {
+    const botonAsignarPeriodo = event.target.closest('[data-open-period-modal]');
+    if (botonAsignarPeriodo) {
+        event.preventDefault();
+        abrirModalPeriodoAcademico(estadoPeriodoActual);
+        return;
+    }
+
     const botonRapido = event.target.closest('[data-module]');
     if (!botonRapido) return;
 
@@ -2388,6 +2627,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+        const modalPeriodo = document.getElementById('academic-period-modal');
+        if (modalPeriodo && !modalPeriodo.hidden) {
+            cerrarModalPeriodoAcademico(true);
+            return;
+        }
         const drawer = document.getElementById('ai-chat-drawer');
         if (drawer && drawer.classList.contains('open')) {
             toggleChatIA();
@@ -2408,5 +2652,6 @@ document.addEventListener('keydown', (event) => {
 });
 
 window.addEventListener('DOMContentLoaded', () => {
+    inicializarEventosModalPeriodo();
     sincronizarSesionAdminDesdeBD();
 });

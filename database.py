@@ -1,4 +1,6 @@
+from datetime import date, datetime
 import hashlib
+import json
 import os
 from pathlib import Path
 import psycopg2
@@ -43,6 +45,14 @@ ROL_POR_NIVEL = {
     "docente": "docente",
     "docente_primaria": "docente_primaria",
 }
+
+PERIODO_ESTADO_PATH = Path(__file__).parent / "periodo_academico_estado.json"
+
+LAPSOS_POR_DEFECTO = [
+    {"numero": 1, "nombre": "I Momento", "fecha_inicio": "", "fecha_fin": ""},
+    {"numero": 2, "nombre": "II Momento", "fecha_inicio": "", "fecha_fin": ""},
+    {"numero": 3, "nombre": "III Momento", "fecha_inicio": "", "fecha_fin": ""},
+]
 
 
 def _hash_password(password: str) -> str:
@@ -282,6 +292,409 @@ def _crear_o_actualizar_usuario_docente(
         (usuario_cedula, password_hash, nivel_usuario),
     )
     return usuario_cedula, clave_cedula
+
+
+# ================= PERÍODO ACADÉMICO Y LAPSOS (PERSISTENCIA LOCAL) =================
+def _parsear_fecha_iso(valor: str) -> date | None:
+    texto = str(valor or "").strip()
+    if not texto:
+        return None
+    try:
+        return datetime.strptime(texto[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _estado_inicial_periodo() -> dict:
+    return {
+        "fecha_inicio_periodo": "",
+        "fecha_fin_periodo": "",
+        "lapsos": [dict(item) for item in LAPSOS_POR_DEFECTO],
+        "ultima_fecha_valida_dispositivo": "",
+        "actualizado_en": "",
+    }
+
+
+def _normalizar_lapsos(lapsos_raw, fecha_inicio_periodo: date | None, fecha_fin_periodo: date | None) -> list[dict]:
+    normalizados = []
+    mapa_entradas = {}
+    if isinstance(lapsos_raw, list):
+        for item in lapsos_raw:
+            if isinstance(item, dict):
+                try:
+                    num = int(item.get("numero") or 0)
+                except (TypeError, ValueError):
+                    num = 0
+                if num in (1, 2, 3):
+                    mapa_entradas[num] = item
+
+    etiquetas = {1: "I Momento", 2: "II Momento", 3: "III Momento"}
+    for num in (1, 2, 3):
+        origen = mapa_entradas.get(num, {})
+        f_ini = _parsear_fecha_iso(origen.get("fecha_inicio"))
+        f_fin = _parsear_fecha_iso(origen.get("fecha_fin"))
+
+        if not f_ini and fecha_inicio_periodo:
+            span_total = (
+                (fecha_fin_periodo - fecha_inicio_periodo).days
+                if fecha_fin_periodo and fecha_fin_periodo > fecha_inicio_periodo
+                else 270
+            )
+            tramo = max(30, span_total // 3)
+            f_ini = date.fromordinal(fecha_inicio_periodo.toordinal() + ((num - 1) * tramo))
+
+        if not f_fin and f_ini:
+            if num < 3 and fecha_inicio_periodo:
+                span_total = (
+                    (fecha_fin_periodo - fecha_inicio_periodo).days
+                    if fecha_fin_periodo and fecha_fin_periodo > fecha_inicio_periodo
+                    else 270
+                )
+                tramo = max(30, span_total // 3)
+                siguiente_ini = date.fromordinal(fecha_inicio_periodo.toordinal() + (num * tramo))
+                f_fin = date.fromordinal(max(f_ini.toordinal(), siguiente_ini.toordinal() - 1))
+            elif fecha_fin_periodo:
+                f_fin = fecha_fin_periodo
+
+        normalizados.append(
+            {
+                "numero": num,
+                "nombre": str(origen.get("nombre") or etiquetas[num]).strip() or etiquetas[num],
+                "fecha_inicio": f_ini.isoformat() if f_ini else "",
+                "fecha_fin": f_fin.isoformat() if f_fin else "",
+            }
+        )
+
+    return normalizados
+
+
+def leer_estado_periodo_archivo() -> dict:
+    base = _estado_inicial_periodo()
+    if not PERIODO_ESTADO_PATH.exists():
+        return base
+
+    try:
+        with open(PERIODO_ESTADO_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return base
+    except Exception:
+        return base
+
+    f_ini = _parsear_fecha_iso(data.get("fecha_inicio_periodo"))
+    f_fin = _parsear_fecha_iso(data.get("fecha_fin_periodo"))
+    f_ult = _parsear_fecha_iso(data.get("ultima_fecha_valida_dispositivo"))
+
+    return {
+        "fecha_inicio_periodo": f_ini.isoformat() if f_ini else "",
+        "fecha_fin_periodo": f_fin.isoformat() if f_fin else "",
+        "lapsos": _normalizar_lapsos(data.get("lapsos"), f_ini, f_fin),
+        "ultima_fecha_valida_dispositivo": f_ult.isoformat() if f_ult else "",
+        "actualizado_en": str(data.get("actualizado_en") or "").strip(),
+    }
+
+
+def guardar_estado_periodo_archivo(estado: dict) -> dict:
+    PERIODO_ESTADO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    contenido = {
+        "fecha_inicio_periodo": str(estado.get("fecha_inicio_periodo") or "").strip(),
+        "fecha_fin_periodo": str(estado.get("fecha_fin_periodo") or "").strip(),
+        "lapsos": estado.get("lapsos") if isinstance(estado.get("lapsos"), list) else LAPSOS_POR_DEFECTO,
+        "ultima_fecha_valida_dispositivo": str(estado.get("ultima_fecha_valida_dispositivo") or "").strip(),
+        "actualizado_en": datetime.now().isoformat(timespec="seconds"),
+    }
+    with open(PERIODO_ESTADO_PATH, "w", encoding="utf-8") as f:
+        json.dump(contenido, f, ensure_ascii=False, indent=2)
+    return contenido
+
+
+def _evaluar_reloj_dispositivo(fecha_dispositivo: date, estado: dict) -> dict:
+    f_ini = _parsear_fecha_iso(estado.get("fecha_inicio_periodo"))
+    f_fin = _parsear_fecha_iso(estado.get("fecha_fin_periodo"))
+    f_ult = _parsear_fecha_iso(estado.get("ultima_fecha_valida_dispositivo"))
+
+    anomalias = []
+
+    if fecha_dispositivo.year < 2024 or fecha_dispositivo.year > 2040:
+        anomalias.append(
+            f"La fecha del dispositivo ({fecha_dispositivo.isoformat()}) tiene un año fuera de rango ({fecha_dispositivo.year})."
+        )
+
+    if f_ult:
+        diff_dias = (fecha_dispositivo - f_ult).days
+        if diff_dias < -7:
+            anomalias.append(
+                f"El reloj del dispositivo retrocedió de {f_ult.isoformat()} a {fecha_dispositivo.isoformat()} ({abs(diff_dias)} días atrás)."
+            )
+        elif diff_dias > 365:
+            anomalias.append(
+                f"El reloj del dispositivo avanzó bruscamente de {f_ult.isoformat()} a {fecha_dispositivo.isoformat()} ({diff_dias} días adelante)."
+            )
+
+    if f_ini:
+        diff_inicio = (fecha_dispositivo - f_ini).days
+        if diff_inicio < -30:
+            anomalias.append(
+                f"La fecha del dispositivo ({fecha_dispositivo.isoformat()}) es anterior al inicio del período ({f_ini.isoformat()}) por {abs(diff_inicio)} días."
+            )
+        elif diff_inicio > 550:
+            anomalias.append(
+                f"La fecha del dispositivo ({fecha_dispositivo.isoformat()}) excede largamente el año escolar iniciado el {f_ini.isoformat()}."
+            )
+
+    if f_fin and fecha_dispositivo.year > (f_fin.year + 1):
+        anomalias.append(
+            f"La fecha del dispositivo ({fecha_dispositivo.isoformat()}) supera el cierre previsto ({f_fin.isoformat()})."
+        )
+
+    return {
+        "fecha_dispositivo": fecha_dispositivo.isoformat(),
+        "requiere_validacion_reloj": len(anomalias) > 0,
+        "anomalias": anomalias,
+    }
+
+
+def _calcular_momento_actual(fecha_referencia: date | None, lapsos: list[dict], f_ini: date | None, f_fin: date | None) -> tuple[str, int]:
+    if not f_ini:
+        return "Sin definir", 0
+
+    ref = fecha_referencia or f_ini
+    if ref <= f_ini:
+        return lapsos[0]["nombre"] if lapsos else "I Momento", 1
+
+    for lapso in lapsos:
+        ini_l = _parsear_fecha_iso(lapso.get("fecha_inicio"))
+        fin_l = _parsear_fecha_iso(lapso.get("fecha_fin"))
+        if ini_l and fin_l and ini_l <= ref <= fin_l:
+            return lapso["nombre"], int(lapso.get("numero") or 1)
+        if ini_l and not fin_l and ref >= ini_l:
+            return lapso["nombre"], int(lapso.get("numero") or 1)
+
+    if f_fin and ref > f_fin:
+        return lapsos[-1]["nombre"] if lapsos else "III Momento", 3
+
+    return lapsos[0]["nombre"] if lapsos else "I Momento", 1
+
+
+def obtener_estado_periodo_academico(confirmar_reloj: bool = False) -> dict:
+    estado = leer_estado_periodo_archivo()
+    hoy_dispositivo = date.today()
+    chequeo_reloj = _evaluar_reloj_dispositivo(hoy_dispositivo, estado)
+
+    f_ini = _parsear_fecha_iso(estado.get("fecha_inicio_periodo"))
+    f_fin = _parsear_fecha_iso(estado.get("fecha_fin_periodo"))
+    lapsos = _normalizar_lapsos(estado.get("lapsos"), f_ini, f_fin)
+
+    configurado = bool(f_ini)
+    requiere_validacion = chequeo_reloj["requiere_validacion_reloj"] and not confirmar_reloj
+
+    fecha_segura = hoy_dispositivo
+    if chequeo_reloj["requiere_validacion_reloj"]:
+        f_ult = _parsear_fecha_iso(estado.get("ultima_fecha_valida_dispositivo"))
+        if f_ult:
+            fecha_segura = f_ult
+        elif f_ini:
+            fecha_segura = f_ini
+    else:
+        estado["ultima_fecha_valida_dispositivo"] = hoy_dispositivo.isoformat()
+        guardar_estado_periodo_archivo(estado)
+
+    if not f_fin and f_ini:
+        f_fin = date(f_ini.year + 1, f_ini.month, f_ini.day)
+
+    if f_ini and f_fin:
+        anio_escolar = f"{f_ini.year} - {f_fin.year}"
+    elif f_ini:
+        anio_escolar = f"{f_ini.year} - {f_ini.year + 1}"
+    else:
+        anio_escolar = "Sin asignar"
+
+    momento_actual, numero_momento = _calcular_momento_actual(
+        fecha_segura if configurado else None,
+        lapsos,
+        f_ini,
+        f_fin,
+    )
+
+    if not configurado:
+        estado_label = "Asignar"
+        estado_codigo = "pending"
+    elif requiere_validacion:
+        estado_label = "Asignar"
+        estado_codigo = "clock-warning"
+    else:
+        estado_label = "En curso"
+        estado_codigo = "in-progress"
+
+    return {
+        "ok": True,
+        "configurado": configurado,
+        "requiere_modal_asignacion": not configurado,
+        "requiere_validacion_reloj": requiere_validacion,
+        "anomalias_reloj": chequeo_reloj["anomalias"],
+        "fecha_dispositivo": hoy_dispositivo.isoformat(),
+        "fecha_referencia_calculo": fecha_segura.isoformat(),
+        "fecha_inicio_periodo": f_ini.isoformat() if f_ini else "",
+        "fecha_fin_periodo": f_fin.isoformat() if f_fin else "",
+        "anio_escolar": anio_escolar,
+        "momento_actual": momento_actual,
+        "numero_momento": numero_momento,
+        "lapsos": lapsos,
+        "estado_label": estado_label,
+        "estado_codigo": estado_codigo,
+        "actualizado_en": estado.get("actualizado_en") or "",
+    }
+
+
+def guardar_periodo_academico_bd(datos: dict) -> dict:
+    datos = datos or {}
+    f_ini = _parsear_fecha_iso(datos.get("fecha_inicio_periodo"))
+    f_fin = _parsear_fecha_iso(datos.get("fecha_fin_periodo"))
+
+    if not f_ini:
+        return {
+            "ok": False,
+            "mensaje": "Debes indicar la fecha de inicio del período académico.",
+        }
+
+    if not f_fin:
+        f_fin = date(f_ini.year + 1, f_ini.month, f_ini.day)
+
+    if f_fin <= f_ini:
+        return {
+            "ok": False,
+            "mensaje": "La fecha de cierre del período debe ser posterior a la fecha de inicio.",
+        }
+
+    lapsos_entrada = datos.get("lapsos")
+    lapsos_validos = []
+    if isinstance(lapsos_entrada, list) and lapsos_entrada:
+        for item in lapsos_entrada:
+            if not isinstance(item, dict):
+                continue
+            l_ini = _parsear_fecha_iso(item.get("fecha_inicio"))
+            l_fin = _parsear_fecha_iso(item.get("fecha_fin"))
+            if l_ini and l_fin and l_fin < l_ini:
+                return {
+                    "ok": False,
+                    "mensaje": f"En {item.get('nombre') or 'un lapso'}, la fecha fin no puede ser menor que la fecha inicio.",
+                }
+            lapsos_validos.append(item)
+
+    lapsos_finales = _normalizar_lapsos(lapsos_validos, f_ini, f_fin)
+    estado_actual = leer_estado_periodo_archivo()
+    hoy_dispositivo = date.today()
+    chequeo_reloj = _evaluar_reloj_dispositivo(hoy_dispositivo, estado_actual)
+
+    fecha_valida_guardar = (
+        estado_actual.get("ultima_fecha_valida_dispositivo")
+        if chequeo_reloj["requiere_validacion_reloj"]
+        else hoy_dispositivo.isoformat()
+    )
+
+    nuevo_estado = {
+        "fecha_inicio_periodo": f_ini.isoformat(),
+        "fecha_fin_periodo": f_fin.isoformat(),
+        "lapsos": lapsos_finales,
+        "ultima_fecha_valida_dispositivo": fecha_valida_guardar,
+    }
+    guardar_estado_periodo_archivo(nuevo_estado)
+
+    return {
+        "ok": True,
+        "mensaje": f"Período académico ({f_ini.year} - {f_fin.year}) y lapsos guardados correctamente.",
+        "periodo": obtener_estado_periodo_academico(confirmar_reloj=True),
+    }
+
+
+def _siguiente_grado_cursando(grado_texto: str) -> str:
+    limpio = str(grado_texto or "").strip().lower()
+    orden_grados = ["1er grado", "2do grado", "3er grado", "4to grado", "5to grado", "6to grado"]
+    orden_anos = ["1er año", "2do año", "3er año", "4to año", "5to año", "6to año"]
+
+    if limpio in orden_grados:
+        idx = orden_grados.index(limpio)
+        return orden_grados[idx + 1] if idx + 1 < len(orden_grados) else "1er año"
+    if limpio in orden_anos:
+        idx = orden_anos.index(limpio)
+        return orden_anos[idx + 1] if idx + 1 < len(orden_anos) else orden_anos[idx]
+    return str(grado_texto or "").strip()
+
+
+def _periodo_anterior_esperado(anio_escolar_actual: str) -> str:
+    partes = [p.strip() for p in str(anio_escolar_actual or "").split("-") if p.strip().isdigit()]
+    if len(partes) == 2:
+        ini_prev = int(partes[0]) - 1
+        fin_prev = int(partes[1]) - 1
+        return f"{ini_prev} - {fin_prev}"
+    return ""
+
+
+def evaluar_reinscripcion_estudiante_bd(cedula_raw: str) -> dict:
+    cedula_limpia, _ = _normalizar_cedula_ve_ext(cedula_raw, "")
+    digitos = _solo_digitos_cedula(cedula_limpia)
+    if not digitos:
+        return {"ok": True, "mostrar_cuadro": False, "motivo": "sin_cedula"}
+
+    estado_periodo = obtener_estado_periodo_academico(confirmar_reloj=True)
+    periodo_actual = str(estado_periodo.get("anio_escolar") or "").strip()
+    periodo_anterior = _periodo_anterior_esperado(periodo_actual)
+
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
+    try:
+        cursor.execute(
+            """
+            SELECT
+                cedula,
+                nombre,
+                apellido,
+                grado_cursando,
+                codigo_grupo,
+                estado_estudiante
+            FROM public.estudiantes
+            WHERE UPPER(cedula) = %s
+               OR REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
+            LIMIT 1;
+            """,
+            (cedula_limpia, digitos),
+        )
+        est = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+
+    if not est:
+        return {"ok": True, "mostrar_cuadro": False, "motivo": "no_existe"}
+
+    if not periodo_anterior:
+        return {"ok": True, "mostrar_cuadro": False, "motivo": "sin_periodo_anterior"}
+
+    estado_est = str(est.get("estado_estudiante") or "").strip().upper()
+    grado_previo = str(est.get("grado_cursando") or "").strip()
+
+    if not grado_previo:
+        return {"ok": True, "mostrar_cuadro": False, "motivo": "sin_grado_previo"}
+
+    if "REPROB" in estado_est:
+        return {
+            "ok": True,
+            "mostrar_cuadro": True,
+            "condicion": "reprobado",
+            "periodo_anterior": periodo_anterior,
+            "grado_correspondiente": grado_previo,
+            "mensaje": f"Reprobó el período {periodo_anterior}. Le corresponde cursar nuevamente: {grado_previo}.",
+        }
+
+    grado_siguiente = _siguiente_grado_cursando(grado_previo)
+    return {
+        "ok": True,
+        "mostrar_cuadro": True,
+        "condicion": "aprobado",
+        "periodo_anterior": periodo_anterior,
+        "grado_correspondiente": grado_siguiente,
+        "mensaje": f"Aprobó el período {periodo_anterior}. Le corresponde este período: {grado_siguiente}.",
+    }
 
 
 def get_connection():

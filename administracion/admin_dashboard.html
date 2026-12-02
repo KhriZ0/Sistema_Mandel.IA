@@ -115,10 +115,7 @@
                             <h3 id="academic-period-title">Período académico actual</h3>
                             <p class="academic-period-year" data-academic-period-year>2026 - 2027</p>
                         </div>
-                        <span class="academic-period-status" role="status" aria-live="polite">
-                            <span class="academic-period-status-dot" aria-hidden="true"></span>
-                            <span data-period-status-label>En curso</span>
-                        </span>
+                        <div data-period-status-container></div>
                     </div>
 
                     <div class="academic-period-meta">
@@ -171,6 +168,76 @@
             </div>
         </main>
 
+    </div>
+
+    <!-- CUADRO FLOTANTE DE PERÍODO ACADÉMICO / VALIDACIÓN DE FECHA -->
+    <div class="period-modal-backdrop" id="academic-period-modal-backdrop" hidden></div>
+    <div class="period-modal-dialog" id="academic-period-modal" role="dialog" aria-modal="true" aria-labelledby="period-modal-title" hidden>
+        <div class="period-modal-header">
+            <div>
+                <span class="period-modal-badge" id="period-modal-badge">PERÍODO ACADÉMICO</span>
+                <h3 id="period-modal-title">Período académico pendiente de asignar</h3>
+            </div>
+            <button type="button" class="period-modal-close" id="btn-close-period-modal" aria-label="Cerrar cuadro">✕</button>
+        </div>
+
+        <div class="period-modal-body">
+            <p class="period-modal-desc" id="period-modal-description">
+                No se ha establecido la fecha de inicio del año escolar actual. Ingresa manualmente la fecha de inicio y cierre (y las fechas de cada momento/lapso si deseas detallarlas) para calcular el momento en curso de forma persistente.
+            </p>
+
+            <div class="period-clock-alert" id="period-clock-alert" hidden>
+                <strong>Validación estricta de fecha del dispositivo:</strong>
+                <p id="period-clock-alert-text"></p>
+            </div>
+
+            <form id="academic-period-form" class="period-modal-form">
+                <div class="period-dates-grid">
+                    <div class="students-filter-field">
+                        <label class="admin-label" for="period-start-date">Fecha de inicio del período *</label>
+                        <input type="date" id="period-start-date" name="fecha_inicio_periodo" class="admin-input" required>
+                    </div>
+                    <div class="students-filter-field">
+                        <label class="admin-label" for="period-end-date">Fecha estimada de cierre</label>
+                        <input type="date" id="period-end-date" name="fecha_fin_periodo" class="admin-input">
+                    </div>
+                </div>
+
+                <div class="period-lapsos-box">
+                    <p class="students-section-subtitle">Fechas por momento / lapso (opcional, se distribuyen si quedan vacías)</p>
+                    <div class="period-lapsos-grid">
+                        <div class="period-lapso-card">
+                            <strong>I Momento</strong>
+                            <label class="admin-label">Inicio</label>
+                            <input type="date" name="lapso_1_inicio" class="admin-input">
+                            <label class="admin-label">Fin</label>
+                            <input type="date" name="lapso_1_fin" class="admin-input">
+                        </div>
+                        <div class="period-lapso-card">
+                            <strong>II Momento</strong>
+                            <label class="admin-label">Inicio</label>
+                            <input type="date" name="lapso_2_inicio" class="admin-input">
+                            <label class="admin-label">Fin</label>
+                            <input type="date" name="lapso_2_fin" class="admin-input">
+                        </div>
+                        <div class="period-lapso-card">
+                            <strong>III Momento</strong>
+                            <label class="admin-label">Inicio</label>
+                            <input type="date" name="lapso_3_inicio" class="admin-input">
+                            <label class="admin-label">Fin</label>
+                            <input type="date" name="lapso_3_fin" class="admin-input">
+                        </div>
+                    </div>
+                </div>
+
+                <p id="period-modal-feedback" class="students-enrollment-feedback" hidden></p>
+
+                <div class="period-modal-actions">
+                    <button type="button" class="docente-cancel-btn" id="btn-defer-period-modal">Configurar luego</button>
+                    <button type="submit" class="btn-amarillo" id="btn-save-academic-period">Guardar período académico</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- BOTÓN FLOTANTE INFERIOR MANDEL.IA -->

@@ -4,6 +4,9 @@ import eel
 from database import (
     validar_credenciales,
     obtener_usuario_sesion,
+    obtener_estado_periodo_academico,
+    guardar_periodo_academico_bd,
+    evaluar_reinscripcion_estudiante_bd,
     listar_estudiantes_bd,
     guardar_estudiante_bd,
     actualizar_estado_estudiante_bd,
@@ -26,6 +29,21 @@ def autenticar_usuario(usuario: str, password: str, rol: str) -> dict:
 @eel.expose
 def obtener_datos_sesion(usuario: str, rol: str = "") -> dict:
     return obtener_usuario_sesion(usuario, rol)
+
+
+@eel.expose
+def obtener_estado_periodo(confirmar_reloj: bool = False) -> dict:
+    return obtener_estado_periodo_academico(confirmar_reloj=confirmar_reloj)
+
+
+@eel.expose
+def guardar_periodo_academico(datos: dict) -> dict:
+    return guardar_periodo_academico_bd(datos)
+
+
+@eel.expose
+def evaluar_reinscripcion_estudiante(cedula: str) -> dict:
+    return evaluar_reinscripcion_estudiante_bd(cedula)
 
 
 @eel.expose
