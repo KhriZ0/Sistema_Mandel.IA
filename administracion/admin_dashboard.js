@@ -1142,6 +1142,8 @@ function inicializarModuloDocentes(contenedor) {
     const btnLimpiarFiltros = contenedor.querySelector('#btn-clear-docente-filters');
     const contador = contenedor.querySelector('#docentes-admin-count');
     const tbody = contenedor.querySelector('#docentes-admin-tbody');
+    const dialogoPerfil = contenedor.querySelector('#teacher-profile-dialog');
+    const btnCerrarPerfil = contenedor.querySelector('#teacher-profile-dialog-close');
 
     const tituloForm = contenedor.querySelector('#docente-form-title');
     const btnGuardarDocente = contenedor.querySelector('#btn-submit-docente-form');
@@ -1165,6 +1167,44 @@ function inicializarModuloDocentes(contenedor) {
 
     let cedulaEditando = null;
     let errorCargaDocentes = '';
+
+    function mostrarPerfilDocente(docente) {
+        if (!dialogoPerfil || !docente) return;
+
+        const nombre = capitalizarPalabras(docente.nombre || '').texto.trim();
+        const apellido = capitalizarPalabras(docente.apellido || '').texto.trim();
+        const nombreCompleto = [nombre, apellido].filter(Boolean).join(' ') || 'Docente';
+        const iniciales = [nombre, apellido]
+            .filter(Boolean)
+            .map(parte => parte.charAt(0))
+            .join('')
+            .toLocaleUpperCase('es')
+            .slice(0, 2);
+        const valores = {
+            'teacher-profile-title': nombreCompleto,
+            'teacher-profile-id': formatearCedulaConPrefijo(docente.cedula) || 'No registrada',
+            'teacher-profile-birth': docente.fecha_nacimiento || 'No registrada',
+            'teacher-profile-phone': docente.telefono || 'No registrado',
+            'teacher-profile-email': docente.correo || 'No registrado',
+            'teacher-profile-address': docente.direccion || 'No registrada',
+            'teacher-profile-level-detail': docente.nivel || 'Liceo',
+            'teacher-profile-academic-degree': docente.grado_academico || 'No registrado',
+            'teacher-profile-role': docente.cargo || cargoDesdeNivelJS(docente.nivel),
+            'teacher-profile-subject': docente.asignatura_impartida || 'No registrada',
+            'teacher-profile-status': docente.estado ? 'Activo' : 'Inactivo',
+            'teacher-profile-user': docente.tiene_usuario ? 'Asignado' : 'Sin usuario'
+        };
+
+        Object.entries(valores).forEach(([id, valor]) => {
+            const elemento = dialogoPerfil.querySelector(`#${id}`);
+            if (elemento) elemento.textContent = valor;
+        });
+
+        const avatar = dialogoPerfil.querySelector('#teacher-profile-avatar');
+        if (avatar) avatar.textContent = iniciales || 'D';
+
+        if (!dialogoPerfil.open) dialogoPerfil.showModal();
+    }
 
     function sincronizarCargoInformativo() {
         if (inpCargo) {
@@ -1295,7 +1335,10 @@ function inicializarModuloDocentes(contenedor) {
                     <td>${doc.telefono || '—'}</td>
                     <td><span class="student-status-badge ${claseEstado}">${textoEstado}</span></td>
                     <td>
-                        <button type="button" class="docente-edit-btn" data-edit-docente-cedula="${doc.cedula}">Editar</button>
+                        <div class="teacher-actions-cell">
+                            <button type="button" class="teacher-profile-button" data-view-docente-cedula="${doc.cedula}">Ver perfil</button>
+                            <button type="button" class="docente-edit-btn" data-edit-docente-cedula="${doc.cedula}">Editar</button>
+                        </div>
                     </td>
                 `;
                 tbody.appendChild(tr);
@@ -1374,7 +1417,24 @@ function inicializarModuloDocentes(contenedor) {
 
     btnCancelarEdicion.addEventListener('click', () => cambiarModoDocentes('consultar'));
 
+    if (btnCerrarPerfil) {
+        btnCerrarPerfil.addEventListener('click', () => dialogoPerfil.close());
+    }
+
+    if (dialogoPerfil) {
+        dialogoPerfil.addEventListener('click', event => {
+            if (event.target === dialogoPerfil) dialogoPerfil.close();
+        });
+    }
+
     tbody.addEventListener('click', (e) => {
+        const btnVerPerfil = e.target.closest('[data-view-docente-cedula]');
+        if (btnVerPerfil) {
+            const docente = docentesBD.find(item => item.cedula === btnVerPerfil.dataset.viewDocenteCedula);
+            mostrarPerfilDocente(docente);
+            return;
+        }
+
         const btnEditar = e.target.closest('[data-edit-docente-cedula]');
         if (!btnEditar) return;
         const doc = docentesBD.find(item => item.cedula === btnEditar.dataset.editDocenteCedula);
@@ -2046,6 +2106,82 @@ function seleccionarModulo(modulo, boton, subvista = '') {
                                 </table>
                             </div>
                         </div>
+
+                        <dialog class="teacher-profile-dialog" id="teacher-profile-dialog" aria-labelledby="teacher-profile-title">
+                            <div class="teacher-profile-dialog-content">
+                                <header class="teacher-profile-header">
+                                    <div class="teacher-profile-avatar" id="teacher-profile-avatar" aria-hidden="true">D</div>
+                                    <div class="teacher-profile-header-info">
+                                        <div class="teacher-profile-heading">
+                                            <h2 id="teacher-profile-title"></h2>
+                                        </div>
+                                        <div class="teacher-profile-identity">
+                                            <div>
+                                                <span>Cédula de Identidad</span>
+                                                <strong id="teacher-profile-id"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Fecha de Nacimiento</span>
+                                                <strong id="teacher-profile-birth"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Sexo</span>
+                                                <strong id="teacher-profile-sex"></strong>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="teacher-profile-close" id="teacher-profile-dialog-close" aria-label="Cerrar">×</button>
+                                </header>
+                                <div class="teacher-profile-info-grid">
+                                    <section aria-labelledby="teacher-profile-contact-title">
+                                        <h3 id="teacher-profile-contact-title">Información de Contacto</h3>
+                                        <div class="teacher-profile-detail-card">
+                                            <div>
+                                                <span>Teléfono</span>
+                                                <strong id="teacher-profile-phone"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Correo Electrónico</span>
+                                                <strong id="teacher-profile-email"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Dirección</span>
+                                                <strong id="teacher-profile-address"></strong>
+                                            </div>
+                                        </div>
+                                    </section>
+                                    <section aria-labelledby="teacher-profile-work-title">
+                                        <h3 id="teacher-profile-work-title">Información Profesional</h3>
+                                        <div class="teacher-profile-detail-card">
+                                            <div>
+                                                <span>Nivel</span>
+                                                <strong id="teacher-profile-level-detail"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Cargo</span>
+                                                <strong id="teacher-profile-role"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Grado Académico</span>
+                                                <strong id="teacher-profile-academic-degree"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Área / Asignatura</span>
+                                                <strong id="teacher-profile-subject"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Estado Laboral</span>
+                                                <strong id="teacher-profile-status"></strong>
+                                            </div>
+                                            <div>
+                                                <span>Usuario del Sistema</span>
+                                                <strong id="teacher-profile-user"></strong>
+                                            </div>
+                                        </div>
+                                    </section>
+                                </div>
+                            </div>
+                        </dialog>
 
                         <div id="docentes-register-view" class="students-view-panel docentes-form-card" hidden>
                             <div class="students-enrollment-header">

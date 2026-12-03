@@ -5,6 +5,98 @@ let cargoSesion = sessionStorage.getItem('mandel.cargo') || parametrosAccesoLice
 let rolSesion = sessionStorage.getItem('mandel.rol') || parametrosAccesoLiceo.get('rol') || 'docente';
 let esDocenteIntegral = sessionStorage.getItem('mandel.integral') === '1';
 
+const solicitarCambioPanel = (() => {
+    const markup = `
+        <dialog class="panel-switch-dialog" aria-labelledby="panel-switch-title" aria-describedby="panel-switch-message">
+            <div class="panel-switch-dialog-content">
+                <span class="panel-switch-icon" aria-hidden="true">↔</span>
+                <h2 id="panel-switch-title">Confirmar cambio de panel</h2>
+                <p id="panel-switch-message"></p>
+                <div class="panel-switch-loading" id="panel-switch-loading" role="status" aria-live="polite" tabindex="-1" hidden>
+                    <span class="panel-switch-spinner" aria-hidden="true"></span>
+                    <span id="panel-switch-loading-message"></span>
+                </div>
+                <div class="panel-switch-actions">
+                    <button type="button" class="panel-switch-cancel" id="panel-switch-cancel">Cancelar</button>
+                    <button type="button" class="panel-switch-confirm" id="panel-switch-confirm">Sí, cambiar</button>
+                </div>
+            </div>
+        </dialog>
+    `;
+    document.body.insertAdjacentHTML('beforeend', markup);
+
+    const dialog = document.querySelector('.panel-switch-dialog');
+    const title = document.getElementById('panel-switch-title');
+    const message = document.getElementById('panel-switch-message');
+    const loading = document.getElementById('panel-switch-loading');
+    const loadingMessage = document.getElementById('panel-switch-loading-message');
+    const actions = document.querySelector('.panel-switch-actions');
+    const buttonCancel = document.getElementById('panel-switch-cancel');
+    const buttonConfirm = document.getElementById('panel-switch-confirm');
+    let panelPendiente = null;
+
+    buttonCancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+        panelPendiente = null;
+        buttonConfirm.disabled = false;
+        loading.hidden = true;
+        actions.hidden = false;
+        dialog.removeAttribute('aria-busy');
+        dialog.classList.remove('is-loading');
+    });
+    buttonConfirm.addEventListener('click', () => {
+        if (!panelPendiente) return;
+
+        const { destino, rol, usuario, nombrePanel } = panelPendiente;
+        const params = new URLSearchParams({ usuario, rol, transicionPanel: '1' });
+        sessionStorage.setItem('mandel.rol', rol);
+        buttonConfirm.disabled = true;
+        dialog.classList.add('is-loading');
+        dialog.setAttribute('aria-busy', 'true');
+        actions.hidden = true;
+        loadingMessage.textContent = `Cargando el panel de ${nombrePanel}...`;
+        loading.hidden = false;
+        loading.focus();
+        document.documentElement.classList.add('panel-switch-active');
+        document.body.classList.add('panel-switch-exit');
+
+        const espera = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450;
+        window.setTimeout(() => {
+            window.location.href = `${destino}?${params.toString()}`;
+        }, espera);
+    });
+
+    const urlActual = new URL(window.location.href);
+    if (urlActual.searchParams.get('transicionPanel') === '1') {
+        urlActual.searchParams.delete('transicionPanel');
+        window.history.replaceState(
+            window.history.state,
+            '',
+            `${urlActual.pathname}${urlActual.search}${urlActual.hash}`
+        );
+        document.documentElement.classList.add('panel-switch-active');
+        document.body.classList.add('panel-switch-enter');
+        window.setTimeout(() => {
+            document.body.classList.remove('panel-switch-enter');
+            document.documentElement.classList.remove('panel-switch-active');
+        }, 450);
+    }
+
+    return (destino, rol, usuario) => {
+        if (!destino || !rol || !usuario || dialog.open) return;
+
+        const nombrePanel = rol === 'docente_primaria' ? 'Primaria' : 'Liceo';
+        panelPendiente = { destino, rol, usuario, nombrePanel };
+        title.textContent = `¿Cambiar al panel de ${nombrePanel}?`;
+        message.textContent = 'Se abrirá el otro panel académico. Puedes volver a cambiar de panel cuando quieras.';
+        dialog.showModal();
+        buttonCancel.focus();
+    };
+})();
+
 function aplicarEncabezadoLiceo() {
     document.querySelectorAll('[data-session-user]').forEach(elemento => {
         elemento.textContent = usuarioSesion;
@@ -45,9 +137,7 @@ function renderizarBotonCambioPanelLiceo() {
     `;
 
     btn.onclick = () => {
-        sessionStorage.setItem('mandel.rol', 'docente_primaria');
-        const params = new URLSearchParams({ usuario: usuarioSesion, rol: 'docente_primaria' });
-        window.location.href = `/primaria/primaria_dashboard.html?${params.toString()}`;
+        solicitarCambioPanel('/primaria/primaria_dashboard.html', 'docente_primaria', usuarioSesion);
     };
 }
 
