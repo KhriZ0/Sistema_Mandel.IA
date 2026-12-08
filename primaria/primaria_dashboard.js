@@ -770,50 +770,90 @@ function seleccionarAccion(modulo, boton) {
         }
 
         if (modulo === 'Secciones') {
-            const grados = [...new Set(seccionesPrimaria.map(item => item.grado))].sort((a, b) => a - b);
-            const secciones = [...new Set(seccionesPrimaria.map(item => item.seccion))].sort((a, b) => a.localeCompare(b, 'es'));
-            const tarjetas = seccionesPrimaria.map((item, indice) => `
-                <article class="course-location-card" data-seccion-index="${indice}">
-                    <span class="course-location-label">${etiquetaGradoEscolar(item.grado)} • Sección ${item.seccion}</span>
-                    <div class="course-teacher">
-                        <span class="course-teacher-avatar">${item.maestroGuia.charAt(0).toLocaleUpperCase('es')}</span>
-                        <span>Maestro Guía: ${item.maestroGuia}</span>
-                    </div>
-                    <div class="assigned-course-locations">
-                        <span class="assigned-course-section">Aula: ${item.aula}</span>
-                        <span class="assigned-course-section">${item.alumnos} alumnos</span>
-                    </div>
-                </article>
-            `).join('');
-
             contenidoModulo = `
-                <section class="course-catalog">
-                    <div class="course-filter-panel">
+                <section class="grade-record-panel primary-sections-panel">
+                    <div class="grade-record-toolbar primary-sections-toolbar">
                         <div class="course-filter-field">
-                            <label for="section-grade-filter">Grado</label>
-                            <select id="section-grade-filter">
-                                <option value="">Todos los grados</option>
-                                ${grados.map(grado => `<option value="${grado}">${etiquetaGradoEscolar(grado)}</option>`).join('')}
-                            </select>
-                        </div>
-                        <div class="course-filter-field">
-                            <label for="section-name-filter">Sección</label>
-                            <select id="section-name-filter">
-                                <option value="">Todas las secciones</option>
-                                ${secciones.map(seccion => `<option value="${seccion}">Sección ${seccion}</option>`).join('')}
-                            </select>
-                        </div>
-                        <div class="course-filter-field">
-                            <label for="section-teacher-search">Maestro Guía</label>
-                            <input id="section-teacher-search" type="search" name="maestro_guia" autocomplete="name" placeholder="Buscar docente de aula">
+                            <label for="section-student-search">Buscar alumno</label>
+                            <input id="section-student-search" type="search" name="nombre_alumno" autocomplete="name" placeholder="Nombre o cédula escolar">
                         </div>
                         <button type="button" class="course-clear-button" id="section-clear-filters">Limpiar filtros</button>
                     </div>
-                    <div class="course-results-heading">
-                        <span id="section-results-count"></span>
-                        <span>Secciones de aula</span>
+                    <div class="grade-record-heading">
+                        <div>
+                            <span class="grade-record-eyebrow">GESTIÓN DE SECCIÓN</span>
+                            <h2>Listado de alumnos</h2>
+                            <p id="section-results-detail">Alumnos de la sección asignada al docente.</p>
+                        </div>
+                        <span id="section-results-count" class="grade-scale-badge" role="status" aria-live="polite"></span>
                     </div>
-                    <div class="course-years" id="primary-sections-list">${tarjetas}</div>
+                    <div class="grade-table-scroll">
+                        <table class="admin-table primary-sections-table">
+                            <thead>
+                                <tr>
+                                    <th>Número de lista</th>
+                                    <th>Cédula escolar</th>
+                                    <th>Nombre del alumno</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="primary-sections-students-body"></tbody>
+                        </table>
+                    </div>
+                    <dialog class="primary-section-dialog" id="primary-student-profile-dialog" aria-labelledby="primary-student-profile-title">
+                        <div class="primary-section-dialog-content">
+                            <header class="primary-student-profile-header">
+                                <div class="primary-student-avatar" id="primary-student-profile-avatar" aria-hidden="true">A</div>
+                                <div>
+                                    <span class="grade-record-eyebrow">PERFIL DEL ALUMNO</span>
+                                    <h2 id="primary-student-profile-title"></h2>
+                                    <p id="primary-student-profile-section"></p>
+                                </div>
+                                <button type="button" class="primary-section-dialog-close" id="primary-student-profile-close" aria-label="Cerrar">×</button>
+                            </header>
+                            <div class="primary-student-profile-grid">
+                                <div><span>Cédula escolar</span><strong id="primary-student-profile-id"></strong></div>
+                                <div><span>Número de lista</span><strong id="primary-student-profile-list"></strong></div>
+                                <div><span>Estado de avance</span><strong id="primary-student-profile-status"></strong></div>
+                                <div><span>Literal</span><strong id="primary-student-profile-literal"></strong></div>
+                            </div>
+                            <section class="primary-student-observation">
+                                <h3>Información de actuación integral</h3>
+                                <p id="primary-student-profile-observation"></p>
+                            </section>
+                        </div>
+                    </dialog>
+                    <dialog class="primary-section-dialog primary-section-report-dialog" id="primary-student-report-dialog" aria-labelledby="primary-student-report-title">
+                        <div class="primary-section-dialog-content">
+                            <header class="primary-student-profile-header">
+                                <div>
+                                    <span class="grade-record-eyebrow">REPORTE DEL ALUMNO</span>
+                                    <h2 id="primary-student-report-title">Generar reporte</h2>
+                                    <p id="primary-student-report-name"></p>
+                                </div>
+                                <button type="button" class="primary-section-dialog-close" id="primary-student-report-close" aria-label="Cerrar">×</button>
+                            </header>
+                            <div class="primary-report-fields">
+                                <div>
+                                    <label for="primary-student-report-type">Tipo de reporte</label>
+                                    <select id="primary-student-report-type">
+                                        <option value="Descriptivo">Reporte descriptivo</option>
+                                        <option value="Académico">Reporte académico</option>
+                                        <option value="Asistencia">Reporte de asistencia</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="primary-student-report-note">Observación</label>
+                                    <textarea id="primary-student-report-note" maxlength="500" rows="5"></textarea>
+                                </div>
+                            </div>
+                            <p class="primary-report-status" id="primary-student-report-status" role="status" aria-live="polite" hidden></p>
+                            <footer class="primary-report-actions">
+                                <button type="button" class="grade-back-button" id="primary-student-report-cancel">Cancelar</button>
+                                <button type="button" class="grade-save-button" id="primary-student-report-download">Generar reporte</button>
+                            </footer>
+                        </div>
+                    </dialog>
                 </section>
             `;
         }
@@ -884,34 +924,132 @@ function seleccionarAccion(modulo, boton) {
         }
 
         if (modulo === 'Secciones') {
-            const lista = contenedor.querySelector('#primary-sections-list');
-            const grado = contenedor.querySelector('#section-grade-filter');
-            const seccion = contenedor.querySelector('#section-name-filter');
-            const maestro = contenedor.querySelector('#section-teacher-search');
+            const busqueda = contenedor.querySelector('#section-student-search');
             const contador = contenedor.querySelector('#section-results-count');
+            const detalle = contenedor.querySelector('#section-results-detail');
+            const cuerpo = contenedor.querySelector('#primary-sections-students-body');
+            const dialogoPerfil = contenedor.querySelector('#primary-student-profile-dialog');
+            const dialogoReporte = contenedor.querySelector('#primary-student-report-dialog');
+            const campoTipoReporte = contenedor.querySelector('#primary-student-report-type');
+            const campoNotaReporte = contenedor.querySelector('#primary-student-report-note');
+            const estadoReporte = contenedor.querySelector('#primary-student-report-status');
+            let alumnoReporte = null;
 
-            const filtrar = () => {
-                let visibles = 0;
-                lista.querySelectorAll('[data-seccion-index]').forEach(tarjeta => {
-                    const item = seccionesPrimaria[Number(tarjeta.dataset.seccionIndex)];
-                    const visible = item
-                        && (!grado.value || item.grado === Number(grado.value))
-                        && (!seccion.value || item.seccion === seccion.value)
-                        && normalizarTexto(item.maestroGuia).includes(normalizarTexto(maestro.value));
-                    tarjeta.hidden = !visible;
-                    if (visible) visibles++;
-                });
-                contador.textContent = `${visibles} ${visibles === 1 ? 'sección' : 'secciones'} de aula`;
+            const obtenerNumeroLista = (alumno) => {
+                if (alumno.numeroLista) return alumno.numeroLista;
+                const grupo = alumnosDescriptivos.filter(item =>
+                    item.grado === alumno.grado && item.seccion === alumno.seccion
+                );
+                return String(grupo.indexOf(alumno) + 1);
             };
 
-            grado.addEventListener('change', filtrar);
-            seccion.addEventListener('change', filtrar);
-            maestro.addEventListener('input', filtrar);
+            const filtrar = () => {
+                const consulta = normalizarTexto(busqueda.value);
+                const seccionAsignada = seccionesPrimaria[0];
+                const alumnosSeccion = seccionAsignada
+                    ? alumnosDescriptivos.filter(alumno =>
+                        alumno.grado === seccionAsignada.grado
+                        && alumno.seccion === seccionAsignada.seccion
+                    )
+                    : [];
+                const visibles = alumnosSeccion.filter(alumno =>
+                    !consulta || normalizarTexto(`${alumno.cedula} ${alumno.nombre}`).includes(consulta)
+                );
+                contador.textContent = `${visibles.length} ${visibles.length === 1 ? 'alumno' : 'alumnos'}`;
+                detalle.textContent = seccionAsignada
+                    ? `${etiquetaGradoEscolar(seccionAsignada.grado)} • Sección ${seccionAsignada.seccion} • Maestro Guía: ${seccionAsignada.maestroGuia} • Aula: ${seccionAsignada.aula}`
+                    : 'No hay una sección asignada a este docente.';
+
+                cuerpo.innerHTML = visibles.map(alumno => `
+                    <tr data-cedula="${escaparHtml(alumno.cedula)}">
+                        <td>${escaparHtml(obtenerNumeroLista(alumno))}</td>
+                        <td>${escaparHtml(alumno.cedula)}</td>
+                        <td>${escaparHtml(alumno.nombre)}</td>
+                        <td>
+                            <div class="primary-section-actions">
+                                <button type="button" class="primary-student-profile-button" data-primary-profile>Ver perfil</button>
+                                <button type="button" class="primary-student-report-button" data-primary-report>Generar reporte</button>
+                            </div>
+                        </td>
+                    </tr>
+                `).join('') || `
+                    <tr>
+                        <td colspan="4" class="grades-empty-state">${seccionAsignada
+                            ? 'No hay alumnos registrados en la sección asignada.'
+                            : 'No hay una sección asignada a este docente.'}</td>
+                    </tr>
+                `;
+            };
+
+            busqueda.addEventListener('input', filtrar);
             contenedor.querySelector('#section-clear-filters').addEventListener('click', () => {
-                grado.value = '';
-                seccion.value = '';
-                maestro.value = '';
+                busqueda.value = '';
                 filtrar();
+            });
+
+            cuerpo.addEventListener('click', event => {
+                const fila = event.target.closest('tr[data-cedula]');
+                if (!fila) return;
+                const alumno = alumnosDescriptivos.find(item => item.cedula === fila.dataset.cedula);
+                if (!alumno) return;
+
+                if (event.target.closest('[data-primary-profile]')) {
+                    const inicial = String(alumno.nombre || 'A').charAt(0).toLocaleUpperCase('es');
+                    contenedor.querySelector('#primary-student-profile-avatar').textContent = inicial;
+                    contenedor.querySelector('#primary-student-profile-title').textContent = alumno.nombre;
+                    contenedor.querySelector('#primary-student-profile-section').textContent =
+                        `${etiquetaGradoEscolar(alumno.grado)} • Sección ${alumno.seccion}`;
+                    contenedor.querySelector('#primary-student-profile-id').textContent = alumno.cedula;
+                    contenedor.querySelector('#primary-student-profile-list').textContent = obtenerNumeroLista(alumno);
+                    contenedor.querySelector('#primary-student-profile-status').textContent =
+                        alumno.estadoAvance || 'En proceso';
+                    contenedor.querySelector('#primary-student-profile-literal').textContent =
+                        alumno.literal || 'B';
+                    contenedor.querySelector('#primary-student-profile-observation').textContent =
+                        alumno.observacion || 'Sin información registrada.';
+                    dialogoPerfil.showModal();
+                }
+
+                if (event.target.closest('[data-primary-report]')) {
+                    alumnoReporte = alumno;
+                    contenedor.querySelector('#primary-student-report-name').textContent =
+                        `${alumno.nombre} • ${alumno.cedula}`;
+                    campoTipoReporte.value = 'Descriptivo';
+                    campoNotaReporte.value = alumno.observacion || '';
+                    estadoReporte.hidden = true;
+                    dialogoReporte.showModal();
+                }
+            });
+
+            contenedor.querySelector('#primary-student-profile-close').addEventListener('click', () => dialogoPerfil.close());
+            contenedor.querySelector('#primary-student-report-close').addEventListener('click', () => dialogoReporte.close());
+            contenedor.querySelector('#primary-student-report-cancel').addEventListener('click', () => dialogoReporte.close());
+            contenedor.querySelector('#primary-student-report-download').addEventListener('click', () => {
+                if (!alumnoReporte) return;
+                const fecha = new Date().toLocaleDateString('es-VE');
+                const contenido = [
+                    'REPORTE DEL ALUMNO',
+                    '',
+                    `Tipo: ${campoTipoReporte.value}`,
+                    `Alumno: ${alumnoReporte.nombre}`,
+                    `Cédula escolar: ${alumnoReporte.cedula}`,
+                    `Grado y sección: ${etiquetaGradoEscolar(alumnoReporte.grado)} • Sección ${alumnoReporte.seccion}`,
+                    `Estado de avance: ${alumnoReporte.estadoAvance || 'En proceso'}`,
+                    `Literal: ${alumnoReporte.literal || 'B'}`,
+                    '',
+                    'Observación:',
+                    campoNotaReporte.value.trim() || 'Sin observación registrada.',
+                    '',
+                    `Fecha de generación: ${fecha}`
+                ].join('\n');
+                const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' });
+                const enlace = document.createElement('a');
+                enlace.href = URL.createObjectURL(blob);
+                enlace.download = `reporte-${alumnoReporte.cedula.replace(/[^a-zA-Z0-9._-]/g, '_')}.txt`;
+                enlace.click();
+                URL.revokeObjectURL(enlace.href);
+                estadoReporte.textContent = 'Reporte generado correctamente.';
+                estadoReporte.hidden = false;
             });
             filtrar();
         }
