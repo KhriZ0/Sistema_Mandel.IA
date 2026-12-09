@@ -325,7 +325,7 @@ function inicializarEventosModalPeriodo() {
 
 async function sincronizarSesionAdminDesdeBD() {
     const usuarioInicial = sessionStorage.getItem('mandel.usuario') || parametrosAcceso.get('usuario') || '';
-    const rolInicial = sessionStorage.getItem('mandel.rol') || '';
+    const rolInicial = sessionStorage.getItem('mandel.rol') || parametrosAcceso.get('rol') || '';
 
     if (!usuarioInicial) {
         window.location.replace('/login/login.html');
@@ -345,16 +345,22 @@ async function sincronizarSesionAdminDesdeBD() {
                 await verificarPeriodoTrasCargaAdmin();
                 return;
             }
-            window.location.replace('/login/login.html');
-            return;
+            if (respuesta && respuesta.ok === false) {
+                sessionStorage.removeItem('mandel.usuario');
+                sessionStorage.removeItem('mandel.rol');
+                sessionStorage.removeItem('mandel.cargo');
+                sessionStorage.removeItem('mandel.integral');
+                window.location.replace('/login/login.html');
+                return;
+            }
         } catch (_error) {
             // Si aún se está conectando Eel, aplica lo guardado en sesión si existe
         }
     }
 
     const cargoGuardado = sessionStorage.getItem('mandel.cargo') || parametrosAcceso.get('cargo') || '';
-    if (usuarioInicial && cargoGuardado) {
-        aplicarDatosEncabezadoAdmin(usuarioInicial, cargoGuardado);
+    if (usuarioInicial) {
+        aplicarDatosEncabezadoAdmin(usuarioInicial, cargoGuardado || 'Administración');
     }
     const integralGuardado = sessionStorage.getItem('mandel.integral') === '1';
     renderizarBotonPanelLateralIntegral(integralGuardado, rolInicial);

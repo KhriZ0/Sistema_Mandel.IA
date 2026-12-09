@@ -160,6 +160,25 @@ def _password_valida(password_ingresada: str, password_bd: str) -> bool:
     return False
 
 
+def _buscar_empleado_admin(cursor) -> dict | None:
+    cursor.execute(
+        """
+        SELECT cedula, nombre, apellido, cargo, estado_laboral, asignatura_impartida
+        FROM public.empleados
+        WHERE UPPER(TRIM(cedula)) IN ('V-ADMIN123', 'V-19854321', 'V-10000001')
+           OR LOWER(COALESCE(cargo, '')) LIKE '%admin%'
+        ORDER BY
+            CASE
+                WHEN UPPER(TRIM(cedula)) = 'V-ADMIN123' THEN 0
+                WHEN LOWER(COALESCE(cargo, '')) LIKE '%admin%' THEN 1
+                ELSE 2
+            END
+        LIMIT 1;
+        """
+    )
+    return cursor.fetchone()
+
+
 def _buscar_empleado_por_cedula(cursor, cedula_o_usuario: str, contrasena_hash: str = "") -> dict | None:
     digitos = _solo_digitos_cedula(cedula_o_usuario)
     if digitos:
@@ -1069,12 +1088,16 @@ def validar_credenciales(usuario: str, password: str, rol: str = "") -> dict:
         if not _password_valida(password, fila.get("contrasena")):
             return {"ok": False, "mensaje": "Usuario o contraseña incorrectos."}
 
-        candidato_cedula = usuario_limpio if _solo_digitos_cedula(usuario_limpio) else password
-        empleado = _buscar_empleado_por_cedula(
-            cursor,
-            candidato_cedula,
-            str(fila.get("contrasena") or "").strip(),
-        )
+        if str(fila.get("nombre_usuario") or "").strip().lower() == "admin":
+            empleado = _buscar_empleado_admin(cursor)
+        else:
+            candidato_cedula = usuario_limpio if _solo_digitos_cedula(usuario_limpio) else password
+            empleado = _buscar_empleado_por_cedula(
+                cursor,
+                candidato_cedula,
+                str(fila.get("contrasena") or "").strip(),
+            )
+
         if not empleado:
             return {
                 "ok": False,
@@ -1152,11 +1175,23 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
                 JOIN public.empleados e
                   ON REGEXP_REPLACE(COALESCE(e.cedula, ''), '\\D', '', 'g') =
                      REGEXP_REPLACE(COALESCE(u.nombre_usuario, ''), '\\D', '', 'g')
+                  OR LOWER(TRIM(COALESCE(u.nombre_usuario, ''))) = 'admin'
                 WHERE LOWER(TRIM(COALESCE(e.nombre, '') || ' ' || COALESCE(e.apellido, ''))) = LOWER(%s)
                    OR LOWER(TRIM(COALESCE(e.apellido, '') || ', ' || COALESCE(e.nombre, ''))) = LOWER(%s)
                 LIMIT 1;
                 """,
                 (usuario_limpio, usuario_limpio),
+            )
+            fila = cursor.fetchone()
+
+        if not fila and usuario_limpio.lower() == "admin":
+            cursor.execute(
+                """
+                SELECT id_usuario, nombre_usuario, contrasena, nivel, estado
+                FROM public.usuarios
+                WHERE LOWER(TRIM(nombre_usuario)) = 'admin'
+                LIMIT 1;
+                """
             )
             fila = cursor.fetchone()
 
@@ -1166,11 +1201,15 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
         if str(fila.get("estado") or "").strip().upper() != "ACTIVO":
             return {"ok": False, "mensaje": "El usuario está inactivo."}
 
-        empleado = _buscar_empleado_por_cedula(
-            cursor,
-            str(fila.get("nombre_usuario") or usuario_limpio),
-            str(fila.get("contrasena") or "").strip(),
-        )
+        if str(fila.get("nombre_usuario") or "").strip().lower() == "admin":
+            empleado = _buscar_empleado_admin(cursor)
+        else:
+            empleado = _buscar_empleado_por_cedula(
+                cursor,
+                str(fila.get("nombre_usuario") or usuario_limpio),
+                str(fila.get("contrasena") or "").strip(),
+            )
+
         if not empleado:
             return {
                 "ok": False,
