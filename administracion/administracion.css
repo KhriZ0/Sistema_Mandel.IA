@@ -567,53 +567,230 @@
     border-radius: 7px;
 }
 
-.secciones-assign-student-box {
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid #edf0ee;
-}
-
-.secciones-assign-row {
-    display: grid;
-    grid-template-columns: 1.6fr 1fr auto;
-    gap: 12px;
-    align-items: center;
-}
-
-.secciones-assign-btn {
-    padding: 10px 16px;
-    font-size: 13px;
-    white-space: nowrap;
-}
-
 .secciones-filter-bar {
     display: grid;
     grid-template-columns: 1fr 1.5fr auto;
     gap: 14px;
     align-items: end;
-    margin-bottom: 16px;
 }
 
-.secciones-ready-tag {
-    display: inline-block;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11.5px;
+.seccion-warning-box {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-left: 4px solid var(--rojo);
+    color: #991b1b;
+    font-size: 13px;
     font-weight: 700;
-    background: #edf0f4;
-    color: #596579;
 }
 
-.secciones-ready-tag.is-ready {
-    background: #edf5ff;
+.primaria-sections-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 14px;
+    margin-top: 8px;
+}
+
+.primaria-section-card {
+    background: var(--blanco);
+    border: 1px solid #dce2ea;
+    border-top: 4px solid var(--amarillo);
+    border-radius: 12px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, 0.04);
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.primaria-section-card:hover {
+    transform: translateY(-2px);
+    border-color: #eab308;
+    box-shadow: 0 8px 18px rgba(17, 24, 39, 0.08);
+}
+
+.primaria-section-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.primaria-section-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--negro);
+}
+
+.primaria-section-cupo {
+    font-size: 12px;
+    font-weight: 800;
     color: #1558a6;
+    background: #edf5ff;
     border: 1px solid #c9def8;
+    border-radius: 999px;
+    padding: 3px 9px;
+    white-space: nowrap;
+}
+
+.primaria-section-teacher {
+    font-size: 13px;
+    color: #374151;
+    line-height: 1.45;
+}
+
+.primaria-section-teacher strong {
+    color: var(--negro);
+}
+
+.seccion-card-open-hint {
+    font-size: 12px;
+    font-weight: 800;
+    color: #1558a6;
+    align-self: flex-end;
+}
+
+.primaria-assign-students-btn {
+    padding: 8px 13px;
+    border-radius: 7px;
+    border: 1px solid #c7ead5;
+    background: #eaf8f0;
+    color: #18764d;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.primaria-assign-students-btn:hover {
+    background: #d8f1e2;
+    border-color: #9fd7b8;
+}
+
+.primaria-teacher-picker-box {
+    background: #fafcff;
+    border: 1px solid #c9def8;
+    border-left: 4px solid #1558a6;
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.primaria-teacher-picker-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 10px;
+    align-items: center;
+}
+
+.primaria-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 13px;
+    color: #374151;
+}
+
+.seccion-modify-actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid #ebeff5;
+}
+
+.seccion-available-students-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #ebeff5;
+}
+
+.seccion-available-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.seccion-detail-modal {
+    width: min(820px, calc(100% - 32px));
+}
+
+.seccion-modal-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.seccion-modal-students-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.seccion-students-chips-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.seccion-student-item-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border: 1px solid #dce2ea;
+    border-radius: 10px;
+}
+
+.seccion-student-order {
+    font-size: 12px;
+    font-weight: 800;
+    color: #1558a6;
+    background: #edf5ff;
+    border-radius: 999px;
+    padding: 3px 8px;
+}
+
+.seccion-student-item-card > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.seccion-student-item-card strong {
+    font-size: 13px;
+    color: var(--negro);
+    overflow-wrap: anywhere;
+}
+
+.seccion-student-item-card span {
+    font-size: 11.5px;
+    color: #647084;
 }
 
 @media (max-width: 900px) {
     .secciones-create-grid,
-    .secciones-assign-row,
-    .secciones-filter-bar {
+    .secciones-filter-bar,
+    .primaria-teacher-picker-row {
         grid-template-columns: 1fr;
     }
 }
@@ -875,6 +1052,7 @@
     }
 }
 
+/* ================= PERFIL DOCENTE (MODAL) ================= */
 .teacher-actions-cell {
     display: flex;
     align-items: center;

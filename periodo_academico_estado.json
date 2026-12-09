@@ -21,6 +21,63 @@
       "fecha_fin": ""
     }
   ],
-  "ultima_fecha_valida_dispositivo": "2026-12-02",
-  "actualizado_en": "2026-12-02T11:26:01"
+  "secciones_primaria": [
+    {
+      "id": "PRI-1-211117",
+      "nivel": "Primaria",
+      "etapa": "1er Grado",
+      "letra": "A",
+      "nombre": "1er Grado A",
+      "cupo": 36,
+      "docente_cedula": "V-30150994",
+      "docente": "González Teran, Angher Josue",
+      "habilitada": true
+    },
+    {
+      "id": "PRI-2-212234",
+      "nivel": "Primaria",
+      "etapa": "1er Grado",
+      "letra": "B",
+      "nombre": "1er Grado B",
+      "cupo": 36,
+      "docente_cedula": "",
+      "docente": "",
+      "habilitada": true
+    },
+    {
+      "id": "PRI-3-212236",
+      "nivel": "Primaria",
+      "etapa": "1er Grado",
+      "letra": "C",
+      "nombre": "1er Grado C",
+      "cupo": 36,
+      "docente_cedula": "",
+      "docente": "",
+      "habilitada": true
+    },
+    {
+      "id": "PRI-4-212238",
+      "nivel": "Primaria",
+      "etapa": "1er Grado",
+      "letra": "D",
+      "nombre": "1er Grado D",
+      "cupo": 36,
+      "docente_cedula": "",
+      "docente": "",
+      "habilitada": true
+    },
+    {
+      "id": "PRI-5-212239",
+      "nivel": "Primaria",
+      "etapa": "1er Grado",
+      "letra": "E",
+      "nombre": "1er Grado E",
+      "cupo": 36,
+      "docente_cedula": "",
+      "docente": "",
+      "habilitada": true
+    }
+  ],
+  "ultima_fecha_valida_dispositivo": "2026-12-08",
+  "actualizado_en": "2026-12-08T21:38:23"
 }

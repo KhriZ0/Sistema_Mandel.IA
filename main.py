@@ -6,6 +6,10 @@ from database import (
     obtener_usuario_sesion,
     obtener_estado_periodo_academico,
     guardar_periodo_academico_bd,
+    listar_secciones_primaria_bd,
+    guardar_seccion_primaria_bd,
+    asignar_estudiantes_seccion_primaria_bd,
+    asignar_docente_seccion_primaria_bd,
     evaluar_reinscripcion_estudiante_bd,
     listar_estudiantes_bd,
     guardar_estudiante_bd,
@@ -39,6 +43,26 @@ def obtener_estado_periodo(confirmar_reloj: bool = False) -> dict:
 @eel.expose
 def guardar_periodo_academico(datos: dict) -> dict:
     return guardar_periodo_academico_bd(datos)
+
+
+@eel.expose
+def listar_secciones_primaria() -> dict:
+    return listar_secciones_primaria_bd()
+
+
+@eel.expose
+def guardar_seccion_primaria(datos: dict) -> dict:
+    return guardar_seccion_primaria_bd(datos)
+
+
+@eel.expose
+def asignar_estudiantes_seccion_primaria(id_seccion: str) -> dict:
+    return asignar_estudiantes_seccion_primaria_bd(id_seccion)
+
+
+@eel.expose
+def asignar_docente_seccion_primaria(id_seccion: str, cedula_docente: str) -> dict:
+    return asignar_docente_seccion_primaria_bd(id_seccion, cedula_docente)
 
 
 @eel.expose

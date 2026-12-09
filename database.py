@@ -54,6 +54,18 @@ LAPSOS_POR_DEFECTO = [
     {"numero": 3, "nombre": "III Momento", "fecha_inicio": "", "fecha_fin": ""},
 ]
 
+GRADOS_PRIMARIA_FIJOS = [
+    "1er Grado",
+    "2do Grado",
+    "3er Grado",
+    "4to Grado",
+    "5to Grado",
+    "6to Grado",
+]
+
+LETRAS_SECCION_FIJAS = ["A", "B", "C", "D", "E"]
+CUPO_MAXIMO_PRIMARIA = 36
+
 
 def _hash_password(password: str) -> str:
     return hashlib.sha256(str(password or "").encode("utf-8")).hexdigest()
@@ -294,7 +306,7 @@ def _crear_o_actualizar_usuario_docente(
     return usuario_cedula, clave_cedula
 
 
-# ================= PERÍODO ACADÉMICO Y LAPSOS (PERSISTENCIA LOCAL) =================
+# ================= PERÍODO ACADÉMICO, LAPSOS Y SECCIONES PRIMARIA (JSON) =================
 def _parsear_fecha_iso(valor: str) -> date | None:
     texto = str(valor or "").strip()
     if not texto:
@@ -310,6 +322,7 @@ def _estado_inicial_periodo() -> dict:
         "fecha_inicio_periodo": "",
         "fecha_fin_periodo": "",
         "lapsos": [dict(item) for item in LAPSOS_POR_DEFECTO],
+        "secciones_primaria": [],
         "ultima_fecha_valida_dispositivo": "",
         "actualizado_en": "",
     }
@@ -368,6 +381,51 @@ def _normalizar_lapsos(lapsos_raw, fecha_inicio_periodo: date | None, fecha_fin_
     return normalizados
 
 
+def _leer_secciones_primaria_json(estado: dict) -> list[dict]:
+    raw = estado.get("secciones_primaria")
+    if not isinstance(raw, list):
+        return []
+    limpias = []
+    for idx, item in enumerate(raw, start=1):
+        if not isinstance(item, dict):
+            continue
+        etapa = str(item.get("etapa") or "").strip()
+        letra = str(item.get("letra") or "").strip().upper()
+        if etapa not in GRADOS_PRIMARIA_FIJOS or letra not in LETRAS_SECCION_FIJAS:
+            continue
+        cupo = int(item.get("cupo") or CUPO_MAXIMO_PRIMARIA)
+        cupo = max(1, min(cupo, CUPO_MAXIMO_PRIMARIA))
+        limpias.append(
+            {
+                "id": str(item.get("id") or f"PRI-{idx}").strip(),
+                "nivel": "Primaria",
+                "etapa": etapa,
+                "letra": letra,
+                "nombre": f"{etapa} {letra}",
+                "cupo": cupo,
+                "docente_cedula": str(item.get("docente_cedula") or "").strip(),
+                "docente": str(item.get("docente") or item.get("docente_nombre") or "").strip(),
+                "habilitada": bool(item.get("habilitada", True)),
+            }
+        )
+    return limpias
+
+
+def _guardar_json_completo(estado: dict) -> dict:
+    PERIODO_ESTADO_PATH.parent.mkdir(parents=True, exist_ok=True)
+    contenido = {
+        "fecha_inicio_periodo": str(estado.get("fecha_inicio_periodo") or "").strip(),
+        "fecha_fin_periodo": str(estado.get("fecha_fin_periodo") or "").strip(),
+        "lapsos": estado.get("lapsos") if isinstance(estado.get("lapsos"), list) else LAPSOS_POR_DEFECTO,
+        "secciones_primaria": estado.get("secciones_primaria") if isinstance(estado.get("secciones_primaria"), list) else [],
+        "ultima_fecha_valida_dispositivo": str(estado.get("ultima_fecha_valida_dispositivo") or "").strip(),
+        "actualizado_en": datetime.now().isoformat(timespec="seconds"),
+    }
+    with open(PERIODO_ESTADO_PATH, "w", encoding="utf-8") as f:
+        json.dump(contenido, f, ensure_ascii=False, indent=2)
+    return contenido
+
+
 def leer_estado_periodo_archivo() -> dict:
     base = _estado_inicial_periodo()
     if not PERIODO_ESTADO_PATH.exists():
@@ -389,23 +447,24 @@ def leer_estado_periodo_archivo() -> dict:
         "fecha_inicio_periodo": f_ini.isoformat() if f_ini else "",
         "fecha_fin_periodo": f_fin.isoformat() if f_fin else "",
         "lapsos": _normalizar_lapsos(data.get("lapsos"), f_ini, f_fin),
+        "secciones_primaria": _leer_secciones_primaria_json(data),
         "ultima_fecha_valida_dispositivo": f_ult.isoformat() if f_ult else "",
         "actualizado_en": str(data.get("actualizado_en") or "").strip(),
     }
 
 
 def guardar_estado_periodo_archivo(estado: dict) -> dict:
-    PERIODO_ESTADO_PATH.parent.mkdir(parents=True, exist_ok=True)
-    contenido = {
-        "fecha_inicio_periodo": str(estado.get("fecha_inicio_periodo") or "").strip(),
-        "fecha_fin_periodo": str(estado.get("fecha_fin_periodo") or "").strip(),
-        "lapsos": estado.get("lapsos") if isinstance(estado.get("lapsos"), list) else LAPSOS_POR_DEFECTO,
-        "ultima_fecha_valida_dispositivo": str(estado.get("ultima_fecha_valida_dispositivo") or "").strip(),
-        "actualizado_en": datetime.now().isoformat(timespec="seconds"),
+    actual = leer_estado_periodo_archivo()
+    combinado = {
+        **actual,
+        **(estado or {}),
+        "secciones_primaria": (
+            estado.get("secciones_primaria")
+            if isinstance((estado or {}).get("secciones_primaria"), list)
+            else actual.get("secciones_primaria", [])
+        ),
     }
-    with open(PERIODO_ESTADO_PATH, "w", encoding="utf-8") as f:
-        json.dump(contenido, f, ensure_ascii=False, indent=2)
-    return contenido
+    return _guardar_json_completo(combinado)
 
 
 def _evaluar_reloj_dispositivo(fecha_dispositivo: date, estado: dict) -> dict:
@@ -596,6 +655,7 @@ def guardar_periodo_academico_bd(datos: dict) -> dict:
         "fecha_inicio_periodo": f_ini.isoformat(),
         "fecha_fin_periodo": f_fin.isoformat(),
         "lapsos": lapsos_finales,
+        "secciones_primaria": estado_actual.get("secciones_primaria", []),
         "ultima_fecha_valida_dispositivo": fecha_valida_guardar,
     }
     guardar_estado_periodo_archivo(nuevo_estado)
@@ -604,6 +664,272 @@ def guardar_periodo_academico_bd(datos: dict) -> dict:
         "ok": True,
         "mensaje": f"Período académico ({f_ini.year} - {f_fin.year}) y lapsos guardados correctamente.",
         "periodo": obtener_estado_periodo_academico(confirmar_reloj=True),
+    }
+
+
+def _docente_apto_para_primaria(nivel_docente: str, cargo_docente: str = "", asignatura_docente: str = "") -> bool:
+    nivel = str(nivel_docente or "").strip().lower()
+    if nivel in ("primaria", "ambos", "integral"):
+        return True
+    texto = f"{cargo_docente or ''} {asignatura_docente or ''}".lower()
+    return ("primaria" in texto) or ("integral" in texto) or ("ambos" in texto)
+
+
+def listar_secciones_primaria_bd() -> dict:
+    estado = leer_estado_periodo_archivo()
+    secciones_base = _leer_secciones_primaria_json(estado)
+
+    estudiantes_filas = []
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    cedula,
+                    nombre,
+                    apellido,
+                    TO_CHAR(fecha_nacimiento, 'YYYY-MM-DD') AS fecha_nacimiento,
+                    sexo,
+                    grado_cursando,
+                    codigo_grupo,
+                    estado_estudiante,
+                    telefono_estudiante
+                FROM public.estudiantes
+                ORDER BY apellido ASC NULLS LAST, nombre ASC NULLS LAST, cedula ASC;
+                """
+            )
+            estudiantes_filas = cursor.fetchall()
+        finally:
+            cursor.close()
+            conn.close()
+    except Exception as exc:
+        return {
+            "ok": False,
+            "mensaje": f"No se pudieron consultar los estudiantes para las secciones: {exc}",
+            "secciones": [],
+        }
+
+    secciones = []
+    for sec in secciones_base:
+        etapa = sec["etapa"]
+        letra = sec["letra"]
+        alumnos_sec = [
+            {
+                "cedula": str(est.get("cedula") or "").strip(),
+                "nombre": str(est.get("nombre") or "").strip(),
+                "apellido": str(est.get("apellido") or "").strip(),
+                "fecha_nacimiento": est.get("fecha_nacimiento") or "",
+                "sexo": str(est.get("sexo") or "").strip(),
+                "grado_cursando": str(est.get("grado_cursando") or "").strip(),
+                "codigo_grupo": str(est.get("codigo_grupo") or "").strip(),
+                "estado_estudiante": str(est.get("estado_estudiante") or "ACTIVO").strip(),
+                "telefono_estudiante": str(est.get("telefono_estudiante") or "").strip(),
+            }
+            for est in estudiantes_filas
+            if str(est.get("grado_cursando") or "").strip().lower() == etapa.lower()
+            and str(est.get("codigo_grupo") or "").strip().upper() == letra
+        ]
+
+        secciones.append(
+            {
+                **sec,
+                "inscritos": len(alumnos_sec),
+                "alumnos": alumnos_sec,
+            }
+        )
+
+    return {"ok": True, "secciones": secciones}
+
+
+def guardar_seccion_primaria_bd(datos: dict) -> dict:
+    datos = datos or {}
+    etapa = str(datos.get("etapa") or "").strip()
+    letra = str(datos.get("letra") or "").strip().upper()
+    cupo = int(datos.get("cupo") or CUPO_MAXIMO_PRIMARIA)
+    cupo = max(1, min(cupo, CUPO_MAXIMO_PRIMARIA))
+
+    if etapa not in GRADOS_PRIMARIA_FIJOS:
+        return {"ok": False, "mensaje": "Para Primaria debes seleccionar un grado válido de 1er Grado a 6to Grado."}
+    if letra not in LETRAS_SECCION_FIJAS:
+        return {"ok": False, "mensaje": "Para Primaria la sección debe ser A, B, C, D o E."}
+
+    estado = leer_estado_periodo_archivo()
+    secciones = _leer_secciones_primaria_json(estado)
+    nombre_sec = f"{etapa} {letra}"
+
+    existente = next(
+        (item for item in secciones if item["etapa"].lower() == etapa.lower() and item["letra"].upper() == letra),
+        None,
+    )
+
+    if existente:
+        existente["cupo"] = cupo
+        existente["habilitada"] = True
+        mensaje = f"Sección {nombre_sec} actualizada en el JSON (cupo: {cupo})."
+    else:
+        nueva = {
+            "id": f"PRI-{len(secciones) + 1}-{datetime.now().strftime('%H%M%S')}",
+            "nivel": "Primaria",
+            "etapa": etapa,
+            "letra": letra,
+            "nombre": nombre_sec,
+            "cupo": cupo,
+            "docente_cedula": "",
+            "docente": "",
+            "habilitada": True,
+        }
+        secciones.append(nueva)
+        mensaje = f"Sección {nombre_sec} creada en el JSON (cupo: {cupo})."
+
+    estado["secciones_primaria"] = secciones
+    _guardar_json_completo(estado)
+    return {"ok": True, "mensaje": mensaje}
+
+
+def asignar_estudiantes_seccion_primaria_bd(id_seccion: str) -> dict:
+    estado = leer_estado_periodo_archivo()
+    secciones = _leer_secciones_primaria_json(estado)
+    sec = next((item for item in secciones if str(item["id"]) == str(id_seccion)), None)
+    if not sec:
+        return {"ok": False, "mensaje": "No se encontró la sección de Primaria seleccionada."}
+
+    etapa = sec["etapa"]
+    letra = sec["letra"]
+    cupo_max = int(sec["cupo"] or CUPO_MAXIMO_PRIMARIA)
+
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
+    try:
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM public.estudiantes
+            WHERE LOWER(COALESCE(grado_cursando, '')) = LOWER(%s)
+              AND UPPER(COALESCE(codigo_grupo, '')) = %s;
+            """,
+            (etapa, letra),
+        )
+        actuales = int((cursor.fetchone() or {}).get("total") or 0)
+        cupos_disponibles = max(0, cupo_max - actuales)
+
+        if cupos_disponibles <= 0:
+            return {
+                "ok": False,
+                "mensaje": f"La sección {sec['nombre']} ya alcanzó su cupo máximo ({actuales}/{cupo_max}).",
+            }
+
+        cursor.execute(
+            """
+            SELECT cedula, nombre, apellido
+            FROM public.estudiantes
+            WHERE (codigo_grupo IS NULL OR TRIM(codigo_grupo) = '')
+              AND UPPER(COALESCE(estado_estudiante, 'ACTIVO')) <> 'INACTIVO'
+            ORDER BY
+                CASE
+                    WHEN (grado_cursando IS NULL OR TRIM(grado_cursando) = '') THEN 0
+                    ELSE 1
+                END ASC,
+                cedula ASC
+            LIMIT %s;
+            """,
+            (cupos_disponibles,),
+        )
+        candidatos = cursor.fetchall()
+
+        if not candidatos:
+            return {
+                "ok": False,
+                "mensaje": "No hay estudiantes sin sección asignada para completar cupos.",
+            }
+
+        asignados = 0
+        for est in candidatos:
+            cursor.execute(
+                """
+                UPDATE public.estudiantes
+                SET grado_cursando = %s,
+                    codigo_grupo = %s
+                WHERE cedula = %s;
+                """,
+                (etapa, letra, est["cedula"]),
+            )
+            asignados += 1
+
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        return {"ok": False, "mensaje": f"Error al asignar estudiantes: {exc}"}
+    finally:
+        cursor.close()
+        conn.close()
+
+    return {
+        "ok": True,
+        "asignados": asignados,
+        "mensaje": f"Se asignaron {asignados} estudiante(s) a {sec['nombre']} ({actuales + asignados}/{cupo_max} cupos).",
+    }
+
+
+def asignar_docente_seccion_primaria_bd(id_seccion: str, cedula_docente: str) -> dict:
+    digitos = _solo_digitos_cedula(cedula_docente)
+    if not digitos:
+        return {"ok": False, "mensaje": "Debes seleccionar un docente válido."}
+
+    estado = leer_estado_periodo_archivo()
+    secciones = _leer_secciones_primaria_json(estado)
+    sec = next((item for item in secciones if str(item["id"]) == str(id_seccion)), None)
+    if not sec:
+        return {"ok": False, "mensaje": "No se encontró la sección de Primaria."}
+
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
+    try:
+        cursor.execute(
+            """
+            SELECT cedula, nombre, apellido, cargo, estado_laboral, asignatura_impartida
+            FROM public.empleados
+            WHERE REGEXP_REPLACE(COALESCE(cedula, ''), '\\D', '', 'g') = %s
+            LIMIT 1;
+            """,
+            (digitos,),
+        )
+        emp = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+
+    if not emp:
+        return {"ok": False, "mensaje": "El docente seleccionado no existe en la tabla de empleados."}
+
+    if str(emp.get("estado_laboral") or "ACTIVO").strip().upper() in ("INACTIVO", "DESHABILITADO"):
+        return {"ok": False, "mensaje": "No se puede asignar un docente que está inactivo."}
+
+    nivel_emp = _inferir_nivel_docente(emp.get("asignatura_impartida"), emp.get("cargo"))
+    if not _docente_apto_para_primaria(nivel_emp, emp.get("cargo"), emp.get("asignatura_impartida")):
+        nombre_doc = f"{emp.get('apellido') or ''}, {emp.get('nombre') or ''}".strip(", ")
+        return {
+            "ok": False,
+            "codigo": "NIVEL_DOCENTE_INVALIDO",
+            "mensaje": (
+                f"No se puede asignar a {nombre_doc} ({emp.get('cedula')}) a una sección de Primaria "
+                f"porque su perfil es {nivel_emp}. Solo se admiten docentes de Primaria o Integral."
+            ),
+        }
+
+    nombre_formateado = f"{emp.get('apellido') or ''}, {emp.get('nombre') or ''}".strip(", ") or str(emp.get("cedula"))
+    sec["docente_cedula"] = str(emp.get("cedula") or "").strip()
+    sec["docente"] = nombre_formateado
+
+    estado["secciones_primaria"] = secciones
+    _guardar_json_completo(estado)
+
+    return {
+        "ok": True,
+        "mensaje": f"Docente {nombre_formateado} asignado a {sec['nombre']}.",
+        "docente_nombre": nombre_formateado,
+        "docente_cedula": str(emp.get("cedula") or "").strip(),
     }
 
 
@@ -857,7 +1183,10 @@ def obtener_usuario_sesion(usuario: str, rol_solicitado: str = "") -> dict:
 
         rol_resuelto, es_integral = _resolver_rol_desde_usuario_y_empleado(fila, empleado)
         if not rol_resuelto:
-            return {"ok": False, "mensaje": "El cargo del empleado no coincide con el nivel del usuario."}
+            return {
+                "ok": False,
+                "mensaje": "El cargo del empleado no coincide con el nivel del usuario.",
+            }
 
         if rol_limpio in ETIQUETAS_POR_PERFIL and (
             rol_limpio == rol_resuelto

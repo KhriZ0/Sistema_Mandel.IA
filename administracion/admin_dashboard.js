@@ -22,6 +22,27 @@ let estadoPeriodoActual = {
 let temporizadorModalPeriodo = null;
 let modalPeriodoPospuestoEnSesion = false;
 
+const GRADOS_PRIMARIA_FIJOS_JS = [
+    '1er Grado',
+    '2do Grado',
+    '3er Grado',
+    '4to Grado',
+    '5to Grado',
+    '6to Grado'
+];
+
+const LETRAS_PRIMARIA_FIJAS_JS = ['A', 'B', 'C', 'D', 'E'];
+const CUPO_MAXIMO_PRIMARIA_JS = 36;
+
+const RANGO_EDAD_GRADO_PRIMARIA = {
+    '1er Grado': [6, 7],
+    '2do Grado': [7, 8],
+    '3er Grado': [8, 9],
+    '4to Grado': [9, 10],
+    '5to Grado': [10, 11],
+    '6to Grado': [11, 13]
+};
+
 function aplicarDatosEncabezadoAdmin(nombreUsuario, cargoUsuario) {
     if (nombreUsuario) {
         usuarioSesion = nombreUsuario;
@@ -354,8 +375,6 @@ let estudiantesBD = [];
 let docentesBD = [];
 
 const seccionesAdminDemo = [
-    { id: 'PRI-2A', nivel: 'Primaria', etapa: '2do Grado', letra: 'A', nombre: '2do Grado A', cupo: 30, habilitada: true },
-    { id: 'PRI-4B', nivel: 'Primaria', etapa: '4to Grado', letra: 'B', nombre: '4to Grado B', cupo: 30, habilitada: true },
     { id: 'LIC-1A', nivel: 'Liceo', etapa: '1er Año', letra: 'A', nombre: '1er Año A', cupo: 35, habilitada: true },
     { id: 'LIC-1B', nivel: 'Liceo', etapa: '1er Año', letra: 'B', nombre: '1er Año B', cupo: 35, habilitada: true },
     { id: 'LIC-2A', nivel: 'Liceo', etapa: '2do Año', letra: 'A', nombre: '2do Año A', cupo: 35, habilitada: true },
@@ -564,19 +583,6 @@ function capitalizarPalabras(valor) {
         return `${esp}${letra.toLocaleUpperCase('es-VE')}`;
     });
     return { texto: formateado };
-}
-
-function aplicarCapitalizacionEnInput(inputEl) {
-    if (!inputEl) return;
-    const inicioSel = inputEl.selectionStart;
-    const finSel = inputEl.selectionEnd;
-    const res = capitalizarPalabras(inputEl.value);
-    if (res.texto !== inputEl.value) {
-        inputEl.value = res.texto;
-        if (typeof inicioSel === 'number' && typeof finSel === 'number') {
-            inputEl.setSelectionRange(inicioSel, finSel);
-        }
-    }
 }
 
 function formatearCedulaConPrefijo(cedulaStr, prefijoPorDefecto = 'V') {
@@ -1031,7 +1037,10 @@ function inicializarModuloEstudiantes(contenedor, subvista = '') {
         inpNombreRep
     ].forEach(inp => {
         if (!inp) return;
-        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
+        inp.addEventListener('input', () => {
+            const res = capitalizarPalabras(inp.value);
+            if (res.texto !== inp.value) inp.value = res.texto;
+        });
     });
 
     [inpTelEstudiante, inpTelRepresentante].forEach(inp => {
@@ -1184,6 +1193,7 @@ function inicializarModuloDocentes(contenedor) {
             'teacher-profile-title': nombreCompleto,
             'teacher-profile-id': formatearCedulaConPrefijo(docente.cedula) || 'No registrada',
             'teacher-profile-birth': docente.fecha_nacimiento || 'No registrada',
+            'teacher-profile-sex': docente.sexo || 'No especificado',
             'teacher-profile-phone': docente.telefono || 'No registrado',
             'teacher-profile-email': docente.correo || 'No registrado',
             'teacher-profile-address': docente.direccion || 'No registrada',
@@ -1388,7 +1398,10 @@ function inicializarModuloDocentes(contenedor) {
 
     [inpNombre, inpApellido, inpDireccion].forEach(inp => {
         if (!inp) return;
-        inp.addEventListener('input', () => aplicarCapitalizacionEnInput(inp));
+        inp.addEventListener('input', () => {
+            const res = capitalizarPalabras(inp.value);
+            if (res.texto !== inp.value) inp.value = res.texto;
+        });
     });
 
     [selNivel, selEstado, inpBuscar].forEach(el => {
@@ -1506,166 +1519,608 @@ function inicializarModuloDocentes(contenedor) {
 
 // ================= MÓDULO SECCIONES (ADMINISTRACIÓN) =================
 function inicializarModuloSecciones(contenedor) {
+    const botonesModo = Array.from(contenedor.querySelectorAll('[data-seccion-mode]'));
+    const vistaConsulta = contenedor.querySelector('#secciones-consult-view');
+    const vistaModificar = contenedor.querySelector('#secciones-modify-view');
+
     const selNivel = contenedor.querySelector('#filter-seccion-nivel');
     const inpBuscar = contenedor.querySelector('#search-seccion');
     const contador = contenedor.querySelector('#secciones-admin-count');
-    const tbody = contenedor.querySelector('#secciones-admin-tbody');
+    const gridCajas = contenedor.querySelector('#primaria-sections-grid');
 
     const formNueva = contenedor.querySelector('#seccion-create-form');
     const selNivelNueva = formNueva.querySelector('[name="nivel"]');
-    const inpEtapaNueva = formNueva.querySelector('[name="etapa"]');
-    const inpLetraNueva = formNueva.querySelector('[name="letra"]');
+    const selEtapaNueva = formNueva.querySelector('[name="etapa"]');
+    const selLetraNueva = formNueva.querySelector('[name="letra"]');
     const inpCupoNueva = formNueva.querySelector('[name="cupo"]');
+    const btnCancelarSeccion = contenedor.querySelector('#btn-cancel-seccion-edit');
     const feedback = contenedor.querySelector('#seccion-feedback');
+    const avisoError = contenedor.querySelector('#seccion-warning-box');
 
-    const selEstudianteAsignar = contenedor.querySelector('#assign-student-select');
-    const selSeccionDestino = contenedor.querySelector('#assign-section-select');
-    const btnAsignarEstudiante = contenedor.querySelector('#btn-assign-student-section');
+    const btnModifyAddStudents = contenedor.querySelector('#btn-modify-add-students');
+    const btnModifyToggleTeacher = contenedor.querySelector('#btn-modify-toggle-teacher');
+    const modifyTeacherPanel = contenedor.querySelector('#modify-teacher-panel');
+    const selModifyTeacher = contenedor.querySelector('#modify-teacher-select');
+    const btnModifyConfirmTeacher = contenedor.querySelector('#btn-modify-confirm-teacher');
+    const btnModifyCancelTeacher = contenedor.querySelector('#btn-modify-cancel-teacher');
+    const modifyAvailableCount = contenedor.querySelector('#modify-available-students-count');
+    const modifyAvailableList = contenedor.querySelector('#modify-available-students-list');
 
-    function contarInscritos(nombreSeccion) {
-        return estudiantesBD.filter(est => est.codigo_grupo === nombreSeccion).length;
+    const modalBackdrop = contenedor.querySelector('#seccion-detail-backdrop');
+    const modalDialog = contenedor.querySelector('#seccion-detail-modal');
+    const btnCerrarModal = contenedor.querySelector('#btn-close-seccion-modal');
+    const btnVolverCajasModal = contenedor.querySelector('#btn-modal-back-cards');
+    const modalBadge = contenedor.querySelector('#seccion-modal-badge');
+    const modalTitulo = contenedor.querySelector('#seccion-modal-title');
+    const modalMeta = contenedor.querySelector('#seccion-modal-meta');
+    const btnAddStudents = contenedor.querySelector('#btn-modal-add-students');
+    const btnToggleTeacher = contenedor.querySelector('#btn-modal-toggle-teacher');
+    const teacherPanel = contenedor.querySelector('#seccion-modal-teacher-panel');
+    const selTeacherModal = contenedor.querySelector('#seccion-modal-teacher-select');
+    const btnConfirmTeacher = contenedor.querySelector('#btn-modal-confirm-teacher');
+    const btnCancelTeacher = contenedor.querySelector('#btn-modal-cancel-teacher');
+    const modalAlert = contenedor.querySelector('#seccion-modal-alert');
+    const modalFeedback = contenedor.querySelector('#seccion-modal-feedback');
+    const modalStudentsList = contenedor.querySelector('#seccion-modal-students-list');
+
+    let seccionesPrimariaJSON = [];
+    let seccionActivaModalId = null;
+
+    function mostrarFeedback(texto) {
+        if (avisoError) { avisoError.hidden = true; avisoError.textContent = ''; }
+        if (feedback) { feedback.hidden = false; feedback.textContent = texto; }
     }
 
-    function poblarSelectAsignacion() {
-        selEstudianteAsignar.replaceChildren();
-        estudiantesBD.forEach(est => {
-            selEstudianteAsignar.add(
-                new Option(`${est.cedula} • ${est.nombre} ${est.apellido} (Actual: ${est.codigo_grupo || '—'})`, est.cedula)
-            );
+    function mostrarAvisoError(texto) {
+        if (feedback) { feedback.hidden = true; feedback.textContent = ''; }
+        if (avisoError) { avisoError.hidden = false; avisoError.textContent = texto; }
+    }
+
+    function limpiarMensajes() {
+        if (feedback) { feedback.hidden = true; feedback.textContent = ''; }
+        if (avisoError) { avisoError.hidden = true; avisoError.textContent = ''; }
+    }
+
+    function limpiarMensajesModal() {
+        if (modalAlert) { modalAlert.hidden = true; modalAlert.textContent = ''; }
+        if (modalFeedback) { modalFeedback.hidden = true; modalFeedback.textContent = ''; }
+    }
+
+    function obtenerEstudiantesDisponiblesParaGrado(etapa) {
+        const etapaNorm = normalizarBusquedaAdmin(etapa);
+        const sinGrupo = estudiantesBD.filter(est => {
+            const grupo = String(est.codigo_grupo || '').trim();
+            const estadoActivo = String(est.estado_estudiante || 'ACTIVO').trim().toUpperCase() !== 'INACTIVO';
+            return !grupo && estadoActivo;
         });
 
-        selSeccionDestino.replaceChildren();
-        seccionesAdminDemo
-            .filter(sec => sec.habilitada)
-            .forEach(sec => {
-                selSeccionDestino.add(new Option(`${sec.nombre} (${sec.nivel})`, sec.nombre));
+        const conGradoPrevioSinGrupo = sinGrupo.filter(est => {
+            const gradoEst = normalizarBusquedaAdmin(est.grado_cursando);
+            return gradoEst && gradoEst === etapaNorm;
+        });
+
+        if (conGradoPrevioSinGrupo.length) {
+            return conGradoPrevioSinGrupo.map(est => ({
+                ...est,
+                criterioDisponible: `Grado previo: ${est.grado_cursando}`
+            }));
+        }
+
+        const rangoEdad = RANGO_EDAD_GRADO_PRIMARIA[etapa];
+        const sinGradoNiGrupo = sinGrupo.filter(est => !String(est.grado_cursando || '').trim());
+
+        if (rangoEdad) {
+            const [minEdad, maxEdad] = rangoEdad;
+            const porEdad = sinGradoNiGrupo.filter(est => {
+                const edad = calcularEdadDesdeFecha(est.fecha_nacimiento);
+                return edad !== null && edad >= minEdad && edad <= maxEdad;
             });
+            if (porEdad.length) {
+                return porEdad.map(est => {
+                    const edad = calcularEdadDesdeFecha(est.fecha_nacimiento);
+                    return {
+                        ...est,
+                        criterioDisponible: edad !== null ? `${edad} años` : 'Sin grado'
+                    };
+                });
+            }
+        }
+
+        return sinGradoNiGrupo.map(est => {
+            const edad = calcularEdadDesdeFecha(est.fecha_nacimiento);
+            return {
+                ...est,
+                criterioDisponible: edad !== null ? `${edad} años` : 'Sin grado previo'
+            };
+        });
     }
 
-    function renderizarTablaSecciones() {
+    function renderizarEstudiantesDisponiblesEnModificar() {
+        if (!modifyAvailableList || !modifyAvailableCount) return;
+        const nivel = selNivelNueva.value;
+        const etapa = selEtapaNueva.value;
+
+        modifyAvailableList.replaceChildren();
+        if (nivel !== 'Primaria') {
+            modifyAvailableCount.textContent = 'Disponible para Primaria';
+            modifyAvailableList.innerHTML = '<p class="course-module-description">La asignación automática por grado/edad aplica para Educación Básica (Primaria).</p>';
+            return;
+        }
+
+        const disponibles = obtenerEstudiantesDisponiblesParaGrado(etapa);
+        modifyAvailableCount.textContent = `${disponibles.length} ${disponibles.length === 1 ? 'disponible' : 'disponibles'} para ${etapa}`;
+
+        if (!disponibles.length) {
+            modifyAvailableList.innerHTML = '<p class="course-module-description">No hay estudiantes sin sección disponibles para este criterio en este momento.</p>';
+            return;
+        }
+
+        disponibles.forEach((est, idx) => {
+            const nombreCompleto = [est.apellido, est.nombre].filter(Boolean).join(', ') || '—';
+            const item = document.createElement('div');
+            item.className = 'seccion-student-item-card';
+            item.innerHTML = `
+                <span class="seccion-student-order">#${idx + 1}</span>
+                <div>
+                    <strong>${nombreCompleto}</strong>
+                    <span>${est.cedula || '—'} • ${est.criterioDisponible}</span>
+                </div>
+            `;
+            modifyAvailableList.appendChild(item);
+        });
+    }
+
+    function configurarControlesPorNivel(nivel, etapaActual = '', letraActual = '') {
+        const esPrimaria = nivel === 'Primaria';
+        selEtapaNueva.replaceChildren();
+        selLetraNueva.replaceChildren();
+
+        if (esPrimaria) {
+            GRADOS_PRIMARIA_FIJOS_JS.forEach(g => selEtapaNueva.add(new Option(g, g)));
+            LETRAS_PRIMARIA_FIJAS_JS.forEach(l => selLetraNueva.add(new Option(l, l)));
+            inpCupoNueva.max = String(CUPO_MAXIMO_PRIMARIA_JS);
+            inpCupoNueva.value = String(CUPO_MAXIMO_PRIMARIA_JS);
+        } else {
+            ['1er Año', '2do Año', '3er Año', '4to Año', '5to Año'].forEach(a => selEtapaNueva.add(new Option(a, a)));
+            ['A', 'B', 'C', 'D', 'E'].forEach(l => selLetraNueva.add(new Option(l, l)));
+            inpCupoNueva.max = '60';
+            inpCupoNueva.value = '35';
+        }
+
+        if (etapaActual && [...selEtapaNueva.options].some(o => o.value === etapaActual)) {
+            selEtapaNueva.value = etapaActual;
+        }
+        if (letraActual && [...selLetraNueva.options].some(o => o.value === letraActual)) {
+            selLetraNueva.value = letraActual;
+        }
+
+        renderizarEstudiantesDisponiblesEnModificar();
+    }
+
+    function poblarSelectDocentes(selectEl) {
+        if (!selectEl) return;
+        selectEl.replaceChildren();
+        docentesBD.forEach(doc => {
+            const nombreFmt = [doc.apellido, doc.nombre].filter(Boolean).join(', ') || doc.cedula;
+            const nivelDoc = doc.nivel || 'Liceo';
+            selectEl.add(new Option(`${nombreFmt} (${doc.cedula}) — ${nivelDoc}`, doc.cedula));
+        });
+    }
+
+    async function cargarSeccionesPrimariaDesdeJSON() {
+        if (!window.eel || typeof window.eel.listar_secciones_primaria !== 'function') {
+            seccionesPrimariaJSON = [];
+            return;
+        }
+        try {
+            const res = await window.eel.listar_secciones_primaria()();
+            seccionesPrimariaJSON = (res && res.ok && Array.isArray(res.secciones)) ? res.secciones : [];
+        } catch (_err) {
+            seccionesPrimariaJSON = [];
+        }
+    }
+
+    async function refrescarEstudiantesBD() {
+        if (!window.eel || typeof window.eel.listar_estudiantes !== 'function') return;
+        try {
+            const resEst = await window.eel.listar_estudiantes()();
+            if (resEst && resEst.ok && Array.isArray(resEst.estudiantes)) {
+                estudiantesBD = resEst.estudiantes;
+            }
+        } catch (_e) {}
+    }
+
+    async function asegurarSeccionPrimariaActual() {
+        const etapa = selEtapaNueva.value.trim();
+        const letra = selLetraNueva.value.trim().toUpperCase();
+        const cupo = Math.max(1, Math.min(Number(inpCupoNueva.value) || CUPO_MAXIMO_PRIMARIA_JS, CUPO_MAXIMO_PRIMARIA_JS));
+
+        let existente = seccionesPrimariaJSON.find(
+            item => normalizarBusquedaAdmin(item.etapa) === normalizarBusquedaAdmin(etapa)
+                && String(item.letra || '').toUpperCase() === letra
+        );
+
+        if (!existente && window.eel && typeof window.eel.guardar_seccion_primaria === 'function') {
+            const resCrear = await window.eel.guardar_seccion_primaria({ etapa, letra, cupo })();
+            if (resCrear && resCrear.ok) {
+                await cargarSeccionesPrimariaDesdeJSON();
+                existente = seccionesPrimariaJSON.find(
+                    item => normalizarBusquedaAdmin(item.etapa) === normalizarBusquedaAdmin(etapa)
+                        && String(item.letra || '').toUpperCase() === letra
+                );
+            }
+        }
+
+        return existente || null;
+    }
+
+    function obtenerTodasLasSecciones() {
+        const liceoItems = seccionesAdminDemo
+            .filter(s => s.nivel === 'Liceo')
+            .map(s => {
+                const alumnosSec = estudiantesBD.filter(
+                    est => normalizarBusquedaAdmin(est.codigo_grupo) === normalizarBusquedaAdmin(s.letra || s.nombre)
+                );
+                return {
+                    ...s,
+                    docente: s.docente || '',
+                    inscritos: alumnosSec.length,
+                    alumnos: alumnosSec
+                };
+            });
+
+        return [...seccionesPrimariaJSON, ...liceoItems];
+    }
+
+    function abrirModalSeccion(seccionId) {
+        const todas = obtenerTodasLasSecciones();
+        const sec = todas.find(item => String(item.id) === String(seccionId));
+        if (!sec || !modalBackdrop || !modalDialog) return;
+
+        seccionActivaModalId = sec.id;
+        limpiarMensajesModal();
+        if (teacherPanel) teacherPanel.hidden = true;
+        poblarSelectDocentes(selTeacherModal);
+
+        const periodoTexto = estadoPeriodoActual.anio_escolar || 'Sin asignar';
+        const docenteTexto = sec.docente
+            ? `${sec.docente}${sec.docente_cedula ? ` (${sec.docente_cedula})` : ''}`
+            : 'Sin docente asignado';
+
+        if (modalBadge) modalBadge.textContent = sec.nivel.toUpperCase();
+        if (modalTitulo) modalTitulo.textContent = `${sec.etapa} • Sección ${sec.letra}`;
+        if (modalMeta) {
+            modalMeta.innerHTML = `
+                <span><strong>Docente asignado:</strong> ${docenteTexto}</span>
+                <span><strong>Grado / Año:</strong> ${sec.etapa}</span>
+                <span><strong>Sección:</strong> ${sec.letra}</span>
+                <span><strong>Cupos:</strong> ${sec.inscritos || 0} / ${sec.cupo || CUPO_MAXIMO_PRIMARIA_JS}</span>
+                <span><strong>Período actual:</strong> ${periodoTexto}</span>
+            `;
+        }
+
+        const alumnos = Array.isArray(sec.alumnos) ? sec.alumnos : [];
+        modalStudentsList.replaceChildren();
+        if (!alumnos.length) {
+            modalStudentsList.innerHTML = '<p class="course-module-description">Aún no hay estudiantes asignados a esta sección.</p>';
+        } else {
+            alumnos.forEach((est, idx) => {
+                const nombreCompleto = [est.apellido, est.nombre].filter(Boolean).join(', ') || '—';
+                const chip = document.createElement('div');
+                chip.className = 'seccion-student-item-card';
+                chip.innerHTML = `
+                    <span class="seccion-student-order">#${idx + 1}</span>
+                    <div>
+                        <strong>${nombreCompleto}</strong>
+                        <span>${est.cedula || '—'} • ${est.estado_estudiante || 'ACTIVO'}</span>
+                    </div>
+                `;
+                modalStudentsList.appendChild(chip);
+            });
+        }
+
+        if (btnAddStudents) btnAddStudents.hidden = sec.nivel !== 'Primaria';
+        if (btnToggleTeacher) btnToggleTeacher.hidden = sec.nivel !== 'Primaria';
+
+        modalBackdrop.hidden = false;
+        modalDialog.hidden = false;
+    }
+
+    function cerrarModalSeccion() {
+        seccionActivaModalId = null;
+        if (teacherPanel) teacherPanel.hidden = true;
+        limpiarMensajesModal();
+        if (modalBackdrop) modalBackdrop.hidden = true;
+        if (modalDialog) modalDialog.hidden = true;
+    }
+
+    function renderizarCajas() {
         const nivelFiltro = selNivel.value;
         const q = normalizarBusquedaAdmin(inpBuscar.value);
+        const todas = obtenerTodasLasSecciones();
 
-        const filtradas = seccionesAdminDemo.filter(sec => {
+        const filtradas = todas.filter(sec => {
             if (nivelFiltro && sec.nivel !== nivelFiltro) return false;
-            if (q && !normalizarBusquedaAdmin(`${sec.nombre} ${sec.etapa} ${sec.nivel}`).includes(q)) {
+            if (q && !normalizarBusquedaAdmin(`${sec.nombre} ${sec.etapa} ${sec.nivel} ${sec.docente || ''}`).includes(q)) {
                 return false;
             }
             return true;
         });
 
-        tbody.replaceChildren();
-
+        gridCajas.replaceChildren();
         if (!filtradas.length) {
-            const tr = document.createElement('tr');
-            tr.innerHTML = '<td colspan="6" style="text-align:center; padding: 18px; color: #777;">No hay secciones que coincidan con el filtro.</td>';
-            tbody.appendChild(tr);
+            gridCajas.innerHTML = '<p class="course-module-description">No hay secciones para mostrar con este filtro. Ve a "Modificar Secciones" para crear o configurar una sección.</p>';
         } else {
             filtradas.forEach(sec => {
-                const inscritos = contarInscritos(sec.nombre);
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td><strong>${sec.nombre}</strong></td>
-                    <td><span class="students-level-pill">${sec.nivel}</span></td>
-                    <td>${inscritos} / ${sec.cupo} alumnos</td>
-                    <td>
-                        <span class="secciones-ready-tag ${sec.habilitada ? 'is-ready' : ''}">
-                            ${sec.habilitada ? 'Lista para materias / docente' : 'Deshabilitada'}
-                        </span>
-                    </td>
-                    <td>
-                        <label class="student-status-switch">
-                            <input type="checkbox" class="seccion-enabled-toggle" data-id="${sec.id}" ${sec.habilitada ? 'checked' : ''}>
-                            <span>${sec.habilitada ? 'Habilitada' : 'Inactiva'}</span>
-                        </label>
-                    </td>
-                    <td>
-                        <button type="button" class="docente-edit-btn" data-filter-curso="${sec.nombre}">Ver alumnos</button>
-                    </td>
+                const card = document.createElement('article');
+                card.className = 'primaria-section-card';
+                card.dataset.sectionCardId = sec.id;
+
+                const docenteLabel = sec.docente
+                    ? `${sec.docente}${sec.docente_cedula ? ` (${sec.docente_cedula})` : ''}`
+                    : 'Sin docente asignado';
+
+                card.innerHTML = `
+                    <div class="primaria-section-card-top">
+                        <h4 class="primaria-section-title">${sec.etapa} • Sección ${sec.letra}</h4>
+                        <span class="primaria-section-cupo">${sec.inscritos || 0} / ${sec.cupo || CUPO_MAXIMO_PRIMARIA_JS}</span>
+                    </div>
+                    <div class="primaria-section-teacher">
+                        <span>Nivel: <strong>${sec.nivel}</strong></span><br>
+                        <span>Docente: <strong>${docenteLabel}</strong></span>
+                    </div>
+                    <span class="seccion-card-open-hint">Desplegar sección →</span>
                 `;
-                tbody.appendChild(tr);
+                gridCajas.appendChild(card);
             });
         }
 
-        contador.textContent = `${filtradas.length} ${filtradas.length === 1 ? 'sección configurada' : 'secciones configuradas'}`;
-        poblarSelectAsignacion();
+        contador.textContent = `${filtradas.length} ${filtradas.length === 1 ? 'sección' : 'secciones'}`;
+        renderizarEstudiantesDisponiblesEnModificar();
         sincronizarSeccionesGlobales();
     }
 
-    [selNivel, inpBuscar].forEach(el => {
-        el.addEventListener('change', renderizarTablaSecciones);
-        el.addEventListener('input', renderizarTablaSecciones);
+    function cambiarModoSecciones(modo) {
+        const esModificar = modo === 'modificar';
+        botonesModo.forEach(btn => {
+            const activa = btn.dataset.seccionMode === modo;
+            btn.classList.toggle('is-active', activa);
+            btn.setAttribute('aria-selected', String(activa));
+        });
+
+        vistaConsulta.hidden = esModificar;
+        vistaConsulta.style.display = esModificar ? 'none' : 'flex';
+        vistaModificar.hidden = !esModificar;
+        vistaModificar.style.display = esModificar ? 'flex' : 'none';
+        limpiarMensajes();
+        if (esModificar) {
+            renderizarEstudiantesDisponiblesEnModificar();
+        }
+    }
+
+    botonesModo.forEach(btn => {
+        btn.addEventListener('click', () => cambiarModoSecciones(btn.dataset.seccionMode));
     });
 
-    formNueva.addEventListener('submit', (e) => {
+    selNivelNueva.addEventListener('change', () => {
+        if (modifyTeacherPanel) modifyTeacherPanel.hidden = true;
+        configurarControlesPorNivel(selNivelNueva.value);
+    });
+
+    selEtapaNueva.addEventListener('change', () => {
+        renderizarEstudiantesDisponiblesEnModificar();
+    });
+
+    btnCancelarSeccion.addEventListener('click', () => {
+        if (modifyTeacherPanel) modifyTeacherPanel.hidden = true;
+        configurarControlesPorNivel(selNivelNueva.value || 'Primaria');
+        limpiarMensajes();
+    });
+
+    [selNivel, inpBuscar].forEach(el => {
+        el.addEventListener('change', renderizarCajas);
+        el.addEventListener('input', renderizarCajas);
+    });
+
+    formNueva.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nivel = selNivelNueva.value;
-        const etapa = inpEtapaNueva.value.trim();
-        const letra = inpLetraNueva.value.trim().toUpperCase();
-        const cupo = Math.max(5, Number(inpCupoNueva.value) || 30);
+        const etapa = selEtapaNueva.value.trim();
+        const letra = selLetraNueva.value.trim().toUpperCase();
+        const cupo = Math.max(1, Math.min(Number(inpCupoNueva.value) || CUPO_MAXIMO_PRIMARIA_JS, CUPO_MAXIMO_PRIMARIA_JS));
 
         if (!etapa || !letra) return;
 
-        const nombre = `${etapa} ${letra}`;
-        const existente = seccionesAdminDemo.find(
-            s => normalizarBusquedaAdmin(s.nombre) === normalizarBusquedaAdmin(nombre)
-        );
-
-        if (existente) {
-            existente.nivel = nivel;
-            existente.cupo = cupo;
-            existente.habilitada = true;
-            feedback.textContent = `Sección "${nombre}" actualizada y habilitada.`;
+        if (nivel === 'Primaria') {
+            if (!window.eel || typeof window.eel.guardar_seccion_primaria !== 'function') {
+                mostrarAvisoError('No se pudo conectar con Python para guardar en el JSON.');
+                return;
+            }
+            const res = await window.eel.guardar_seccion_primaria({ etapa, letra, cupo })();
+            if (res && res.ok) {
+                await cargarSeccionesPrimariaDesdeJSON();
+                renderizarCajas();
+                mostrarFeedback(res.mensaje || `Sección ${etapa} ${letra} guardada.`);
+            } else {
+                mostrarAvisoError((res && res.mensaje) || 'No se pudo guardar la sección de Primaria.');
+            }
         } else {
-            seccionesAdminDemo.push({
-                id: `${nivel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`,
-                nivel,
-                etapa,
-                letra,
-                nombre,
-                cupo,
-                habilitada: true
-            });
-            feedback.textContent = `Sección "${nombre}" creada y habilitada para asignar estudiantes y materias.`;
+            const nombre = `${etapa} ${letra}`;
+            const existente = seccionesAdminDemo.find(s => s.nivel === 'Liceo' && normalizarBusquedaAdmin(s.nombre) === normalizarBusquedaAdmin(nombre));
+            if (existente) {
+                existente.cupo = cupo;
+                existente.habilitada = true;
+            } else {
+                seccionesAdminDemo.push({
+                    id: `LIC-${Date.now().toString().slice(-4)}`,
+                    nivel: 'Liceo',
+                    etapa,
+                    letra,
+                    nombre,
+                    cupo,
+                    habilitada: true
+                });
+            }
+            renderizarCajas();
+            mostrarFeedback(`Sección ${nombre} configurada en Liceo.`);
         }
-
-        feedback.hidden = false;
-        formNueva.reset();
-        inpCupoNueva.value = nivel === 'Primaria' ? '30' : '35';
-        renderizarTablaSecciones();
     });
 
-    tbody.addEventListener('change', (e) => {
-        if (!e.target.matches('.seccion-enabled-toggle')) return;
-        const sec = seccionesAdminDemo.find(item => item.id === e.target.dataset.id);
-        if (!sec) return;
-        sec.habilitada = e.target.checked;
-        renderizarTablaSecciones();
+    if (btnModifyAddStudents) {
+        btnModifyAddStudents.addEventListener('click', async () => {
+            if (selNivelNueva.value !== 'Primaria') {
+                mostrarAvisoError('La asignación automática por grado/edad aplica para Educación Básica (Primaria).');
+                return;
+            }
+            if (!window.eel || typeof window.eel.asignar_estudiantes_seccion_primaria !== 'function') return;
+
+            const sec = await asegurarSeccionPrimariaActual();
+            if (!sec) {
+                mostrarAvisoError('No se pudo preparar la sección para asignar estudiantes.');
+                return;
+            }
+
+            const res = await window.eel.asignar_estudiantes_seccion_primaria(sec.id)();
+            if (res && res.ok) {
+                await refrescarEstudiantesBD();
+                await cargarSeccionesPrimariaDesdeJSON();
+                renderizarCajas();
+                mostrarFeedback(res.mensaje);
+            } else {
+                mostrarAvisoError((res && res.mensaje) || 'No se pudieron asignar estudiantes.');
+            }
+        });
+    }
+
+    if (btnModifyToggleTeacher) {
+        btnModifyToggleTeacher.addEventListener('click', () => {
+            if (selNivelNueva.value !== 'Primaria') {
+                mostrarAvisoError('La asignación directa de docente de sección aplica para Educación Básica (Primaria).');
+                return;
+            }
+            limpiarMensajes();
+            poblarSelectDocentes(selModifyTeacher);
+            if (modifyTeacherPanel) modifyTeacherPanel.hidden = !modifyTeacherPanel.hidden;
+        });
+    }
+
+    if (btnModifyCancelTeacher) {
+        btnModifyCancelTeacher.addEventListener('click', () => {
+            if (modifyTeacherPanel) modifyTeacherPanel.hidden = true;
+        });
+    }
+
+    if (btnModifyConfirmTeacher) {
+        btnModifyConfirmTeacher.addEventListener('click', async () => {
+            if (!selModifyTeacher) return;
+            if (!window.eel || typeof window.eel.asignar_docente_seccion_primaria !== 'function') return;
+
+            const sec = await asegurarSeccionPrimariaActual();
+            if (!sec) {
+                mostrarAvisoError('No se pudo preparar la sección para asignar docente.');
+                return;
+            }
+
+            const res = await window.eel.asignar_docente_seccion_primaria(sec.id, selModifyTeacher.value)();
+            if (res && res.ok) {
+                if (modifyTeacherPanel) modifyTeacherPanel.hidden = true;
+                await cargarSeccionesPrimariaDesdeJSON();
+                renderizarCajas();
+                mostrarFeedback(res.mensaje);
+            } else {
+                mostrarAvisoError((res && res.mensaje) || 'No se puede asignar este docente a Primaria.');
+            }
+        });
+    }
+
+    gridCajas.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-section-card-id]');
+        if (!card) return;
+        abrirModalSeccion(card.dataset.sectionCardId);
     });
 
-    tbody.addEventListener('click', (e) => {
-        const btnVer = e.target.closest('[data-filter-curso]');
-        if (!btnVer) return;
-        const cursoNombre = btnVer.dataset.filterCurso;
-        const btnEstudiantes = document.querySelector('.nav-btn[data-module="Estudiantes"]');
-        seleccionarModulo('Estudiantes', btnEstudiantes, `curso:${cursoNombre}`);
-    });
+    if (btnAddStudents) {
+        btnAddStudents.addEventListener('click', async () => {
+            if (!seccionActivaModalId) return;
+            if (!window.eel || typeof window.eel.asignar_estudiantes_seccion_primaria !== 'function') return;
 
-    btnAsignarEstudiante.addEventListener('click', () => {
-        const cedula = selEstudianteAsignar.value;
-        const seccionDestino = selSeccionDestino.value;
-        const est = estudiantesBD.find(item => item.cedula === cedula);
-        const sec = seccionesAdminDemo.find(item => item.nombre === seccionDestino);
+            const res = await window.eel.asignar_estudiantes_seccion_primaria(seccionActivaModalId)();
+            if (res && res.ok) {
+                await refrescarEstudiantesBD();
+                await cargarSeccionesPrimariaDesdeJSON();
+                renderizarCajas();
+                const idActual = seccionActivaModalId;
+                abrirModalSeccion(idActual);
+                if (modalFeedback) {
+                    modalFeedback.hidden = false;
+                    modalFeedback.textContent = res.mensaje;
+                }
+            } else if (modalAlert) {
+                modalAlert.hidden = false;
+                modalAlert.textContent = (res && res.mensaje) || 'No se pudieron asignar estudiantes.';
+            }
+        });
+    }
 
-        if (!est || !sec) return;
-        est.codigo_grupo = sec.letra || sec.nombre;
-        feedback.hidden = false;
-        feedback.textContent = `${est.nombre} ${est.apellido} (${est.cedula}) asignado(a) a la sección "${sec.nombre}".`;
-        renderizarTablaSecciones();
-    });
+    if (btnToggleTeacher) {
+        btnToggleTeacher.addEventListener('click', () => {
+            limpiarMensajesModal();
+            poblarSelectDocentes(selTeacherModal);
+            if (teacherPanel) teacherPanel.hidden = !teacherPanel.hidden;
+        });
+    }
+
+    if (btnCancelTeacher) {
+        btnCancelTeacher.addEventListener('click', () => {
+            if (teacherPanel) teacherPanel.hidden = true;
+        });
+    }
+
+    if (btnConfirmTeacher) {
+        btnConfirmTeacher.addEventListener('click', async () => {
+            if (!seccionActivaModalId || !selTeacherModal) return;
+            const cedulaDoc = selTeacherModal.value;
+            if (!window.eel || typeof window.eel.asignar_docente_seccion_primaria !== 'function') return;
+
+            const res = await window.eel.asignar_docente_seccion_primaria(seccionActivaModalId, cedulaDoc)();
+            if (res && res.ok) {
+                if (teacherPanel) teacherPanel.hidden = true;
+                await cargarSeccionesPrimariaDesdeJSON();
+                renderizarCajas();
+                const idActual = seccionActivaModalId;
+                abrirModalSeccion(idActual);
+                if (modalFeedback) {
+                    modalFeedback.hidden = false;
+                    modalFeedback.textContent = res.mensaje;
+                }
+            } else if (modalAlert) {
+                modalAlert.hidden = false;
+                modalAlert.textContent = (res && res.mensaje) || 'No se puede asignar este docente a Primaria.';
+            }
+        });
+    }
+
+    if (btnCerrarModal) btnCerrarModal.addEventListener('click', cerrarModalSeccion);
+    if (btnVolverCajasModal) btnVolverCajasModal.addEventListener('click', cerrarModalSeccion);
+    if (modalBackdrop) modalBackdrop.addEventListener('click', cerrarModalSeccion);
 
     deshabilitarAutocompletadoEnContenedor(contenedor);
-    renderizarTablaSecciones();
+    configurarControlesPorNivel(selNivelNueva.value || 'Primaria');
+    cambiarModoSecciones('consultar');
+
+    (async () => {
+        if (window.eel && typeof window.eel.listar_docentes === 'function' && !docentesBD.length) {
+            try {
+                const resDoc = await window.eel.listar_docentes()();
+                if (resDoc && resDoc.ok && Array.isArray(resDoc.docentes)) {
+                    docentesBD = resDoc.docentes;
+                }
+            } catch (_e) {}
+        }
+        await refrescarEstudiantesBD();
+        await cargarSeccionesPrimariaDesdeJSON();
+        renderizarCajas();
+    })();
 }
 
 // ================= MÓDULO MATERIAS (ADMINISTRACIÓN) =================
@@ -1970,76 +2425,130 @@ function seleccionarModulo(modulo, boton, subvista = '') {
         if (modulo === 'Secciones') {
             contenidoInterno = `
                 <section class="secciones-admin-module">
-                    <div class="widget">
-                        <h3>Crear o Habilitar Sección (Primaria / Liceo)</h3>
-                        <form id="seccion-create-form" class="secciones-create-grid">
-                            <div class="students-filter-field">
-                                <label class="admin-label">Nivel</label>
-                                <select name="nivel" class="students-select">
-                                    <option value="Liceo">Media General (Liceo)</option>
-                                    <option value="Primaria">Educación Básica (Primaria)</option>
-                                </select>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Grado o Año</label>
-                                <input type="text" name="etapa" class="admin-input" placeholder="Ej. 1er Año o 1er Grado" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Sección</label>
-                                <input type="text" name="letra" class="admin-input" maxlength="3" placeholder="Ej. A, B, C" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label">Cupo / Matrícula</label>
-                                <input type="number" name="cupo" class="admin-input" min="5" max="60" value="35" required>
-                            </div>
-                            <div class="students-filter-field">
-                                <button type="submit" class="btn-amarillo secciones-submit-btn">+ Agregar Sección</button>
-                            </div>
-                        </form>
-
-                        <div class="secciones-assign-student-box">
-                            <span class="admin-label">Asignar / mover estudiante registrado a una sección</span>
-                            <div class="secciones-assign-row">
-                                <select id="assign-student-select" class="students-select"></select>
-                                <select id="assign-section-select" class="students-select"></select>
-                                <button type="button" class="docente-edit-btn secciones-assign-btn" id="btn-assign-student-section">Asignar a sección</button>
-                            </div>
+                    <div class="widget docentes-unified-card">
+                        <div class="students-mode-switch" role="tablist" aria-label="Acción del módulo Secciones">
+                            <button type="button" class="students-mode-btn is-active" role="tab" aria-selected="true" data-seccion-mode="consultar">Consultar Secciones</button>
+                            <button type="button" class="students-mode-btn" role="tab" aria-selected="false" data-seccion-mode="modificar">Modificar Secciones</button>
                         </div>
 
                         <p id="seccion-feedback" class="students-enrollment-feedback" hidden></p>
-                    </div>
+                        <p id="seccion-warning-box" class="seccion-warning-box" role="alert" hidden></p>
 
-                    <div class="widget">
-                        <div class="secciones-filter-bar">
-                            <div class="students-filter-field">
-                                <label class="admin-label" for="filter-seccion-nivel">Nivel</label>
-                                <select id="filter-seccion-nivel" class="students-select">
-                                    <option value="">Todos los niveles</option>
-                                    <option value="Primaria">Primaria</option>
-                                    <option value="Liceo">Liceo</option>
-                                </select>
+                        <div id="secciones-consult-view" class="students-view-panel" style="display:flex; flex-direction:column; gap:16px;">
+                            <div class="students-filter-shell">
+                                <div class="secciones-filter-bar">
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="filter-seccion-nivel">Nivel</label>
+                                        <select id="filter-seccion-nivel" class="students-select">
+                                            <option value="Primaria">Educación Básica (Primaria)</option>
+                                            <option value="Liceo">Media General (Liceo)</option>
+                                            <option value="">Todos los niveles</option>
+                                        </select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label" for="search-seccion">Buscar sección o docente</label>
+                                        <input id="search-seccion" class="admin-input" type="search" placeholder="Ej. 1er Grado A, 2do Grado o docente...">
+                                    </div>
+                                    <span id="secciones-admin-count" class="students-admin-count" role="status" aria-live="polite"></span>
+                                </div>
                             </div>
-                            <div class="students-filter-field">
-                                <label class="admin-label" for="search-seccion">Buscar sección</label>
-                                <input id="search-seccion" class="admin-input" type="search" placeholder="Ej. 1er Año A o 2do Grado...">
-                            </div>
-                            <span id="secciones-admin-count" class="students-admin-count" role="status" aria-live="polite"></span>
+
+                            <div id="primaria-sections-grid" class="primaria-sections-grid"></div>
                         </div>
 
-                        <div class="grade-table-scroll">
-                            <table class="admin-table">
-                                <thead>
-                                    <tr>
-                                        <th>Sección</th>
-                                        <th>Nivel</th>
-                                        <th>Estudiantes</th>
-                                        <th>Disponibilidad</th>
-                                        <th>Estado</th>
-                                        <th>Acción</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="secciones-admin-tbody"></tbody>
-                            </table>
+                        <div id="secciones-modify-view" class="students-view-panel" hidden style="display:flex; flex-direction:column; gap:18px;">
+                            <div class="students-form-group">
+                                <div class="students-block-header">
+                                    <p class="students-section-subtitle">Crear o configurar sección</p>
+                                    <button type="button" class="students-block-clear-btn" id="btn-cancel-seccion-edit">Limpiar</button>
+                                </div>
+
+                                <form id="seccion-create-form" class="secciones-create-grid">
+                                    <div class="students-filter-field">
+                                        <label class="admin-label">Nivel *</label>
+                                        <select name="nivel" class="students-select">
+                                            <option value="Primaria">Educación Básica (Primaria)</option>
+                                            <option value="Liceo">Media General (Liceo)</option>
+                                        </select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label">Grado o Año *</label>
+                                        <select name="etapa" class="students-select" required></select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label">Sección *</label>
+                                        <select name="letra" class="students-select" required></select>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <label class="admin-label">Cupo / Matrícula</label>
+                                        <input type="number" name="cupo" class="admin-input" min="1" max="36" value="36" required>
+                                    </div>
+                                    <div class="students-filter-field">
+                                        <button type="submit" id="btn-submit-seccion-form" class="btn-amarillo secciones-submit-btn">+ Guardar Sección</button>
+                                    </div>
+                                </form>
+
+                                <div class="seccion-modify-actions-row">
+                                    <button type="button" class="primaria-assign-students-btn" id="btn-modify-add-students">+ Añadir Estudiantes</button>
+                                    <button type="button" class="docente-edit-btn" id="btn-modify-toggle-teacher">+ Añadir Docente</button>
+                                </div>
+
+                                <div id="modify-teacher-panel" class="primaria-teacher-picker-box" style="margin-top: 12px;" hidden>
+                                    <label class="admin-label" for="modify-teacher-select">Seleccionar docente para esta sección</label>
+                                    <div class="primaria-teacher-picker-row">
+                                        <select id="modify-teacher-select" class="students-select"></select>
+                                        <button type="button" class="btn-amarillo secciones-submit-btn" id="btn-modify-confirm-teacher">Confirmar Docente</button>
+                                        <button type="button" class="docente-cancel-btn" id="btn-modify-cancel-teacher">Ocultar</button>
+                                    </div>
+                                </div>
+
+                                <div class="seccion-available-students-box">
+                                    <div class="seccion-available-header">
+                                        <p class="students-section-subtitle">Estudiantes disponibles para la sección seleccionada</p>
+                                        <span id="modify-available-students-count" class="students-admin-count">0 disponibles</span>
+                                    </div>
+                                    <div id="modify-available-students-list" class="seccion-students-chips-list"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- VENTANA SUPERPUESTA AL DESPLEGAR UNA CAJA DE SECCIÓN -->
+                    <div class="period-modal-backdrop" id="seccion-detail-backdrop" hidden></div>
+                    <div class="period-modal-dialog seccion-detail-modal" id="seccion-detail-modal" role="dialog" aria-modal="true" aria-labelledby="seccion-modal-title" hidden>
+                        <div class="period-modal-header">
+                            <div>
+                                <span class="period-modal-badge" id="seccion-modal-badge">DETALLE DE SECCIÓN</span>
+                                <h3 id="seccion-modal-title"></h3>
+                            </div>
+                            <button type="button" class="period-modal-close" id="btn-close-seccion-modal" aria-label="Cerrar ventana">✕</button>
+                        </div>
+
+                        <div class="period-modal-body">
+                            <div id="seccion-modal-meta" class="primaria-detail-meta"></div>
+
+                            <div class="seccion-modal-actions-bar">
+                                <button type="button" class="primaria-assign-students-btn" id="btn-modal-add-students">+ Añadir Estudiantes</button>
+                                <button type="button" class="docente-edit-btn" id="btn-modal-toggle-teacher">+ Añadir Docente</button>
+                                <button type="button" class="docente-cancel-btn" id="btn-modal-back-cards">Volver a cajas</button>
+                            </div>
+
+                            <div id="seccion-modal-teacher-panel" class="primaria-teacher-picker-box" hidden>
+                                <label class="admin-label" for="seccion-modal-teacher-select">Seleccionar docente para esta sección</label>
+                                <div class="primaria-teacher-picker-row">
+                                    <select id="seccion-modal-teacher-select" class="students-select"></select>
+                                    <button type="button" class="btn-amarillo secciones-submit-btn" id="btn-modal-confirm-teacher">Confirmar Docente</button>
+                                    <button type="button" class="docente-cancel-btn" id="btn-modal-cancel-teacher">Ocultar</button>
+                                </div>
+                            </div>
+
+                            <p id="seccion-modal-alert" class="seccion-warning-box" role="alert" hidden></p>
+                            <p id="seccion-modal-feedback" class="students-enrollment-feedback" hidden></p>
+
+                            <div class="seccion-modal-students-box">
+                                <p class="students-section-subtitle">Estudiantes asignados en esta sección</p>
+                                <div id="seccion-modal-students-list" class="seccion-students-chips-list"></div>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -2511,7 +3020,7 @@ function seleccionarModulo(modulo, boton, subvista = '') {
             },
             Secciones: {
                 subtitulo: 'Organización de grados, años y grupos',
-                descripcion: 'Crea secciones de Primaria y Liceo, asigna estudiantes y deja los cursos listos para materias y docentes.',
+                descripcion: 'Configura secciones de Primaria y Liceo, asigna estudiantes hasta completar cupos y vincula docentes.',
                 icono: '../img/img_secciones.png',
                 marcaClase: 'home-module-mark'
             },
@@ -2763,6 +3272,12 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+        const modalSeccion = document.getElementById('seccion-detail-modal');
+        if (modalSeccion && !modalSeccion.hidden) {
+            const btnClose = document.getElementById('btn-close-seccion-modal');
+            if (btnClose) btnClose.click();
+            return;
+        }
         const modalPeriodo = document.getElementById('academic-period-modal');
         if (modalPeriodo && !modalPeriodo.hidden) {
             cerrarModalPeriodoAcademico(true);
